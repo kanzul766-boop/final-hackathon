@@ -2,6 +2,7 @@ import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import Booking from "./models/booking.model.js";
+import Notification from "./models/notification.model.js";
 import User from "./models/users.model.js";
 import { CLIENT_ORIGIN, JWT_SECRET } from "./config/env.js";
 
@@ -11,6 +12,10 @@ const verifiedProvidersRoom = "providers:verified";
 export function initializeSocket(httpServer) {
   io = new Server(httpServer, {
     cors: { origin: CLIENT_ORIGIN.split(",").map((origin) => origin.trim()), credentials: true },
+    connectionStateRecovery: {
+      maxDisconnectionDuration: 2 * 60 * 1000,
+      skipMiddlewares: false,
+    },
   });
 
   io.use(async (socket, next) => {
@@ -32,6 +37,14 @@ export function initializeSocket(httpServer) {
     socket.join(`user:${user.id}`);
     if (user.role === "Provider" && user.providerStatus === "Verified") socket.join(verifiedProvidersRoom);
     if (user.role === "Admin") socket.join("admins");
+    Notification.countDocuments({ recipient: user.id, readAt: null })
+      .then((unreadCount) => socket.emit("notification:unread-count", { unreadCount }))
+      .catch((error) => {
+        console.error("Failed to load socket unread count", {
+          name: error?.name || "Error",
+          code: error?.code,
+        });
+      });
 
     socket.on("booking:join", async (bookingId, acknowledge) => {
       const reply = typeof acknowledge === "function" ? acknowledge : () => {};
@@ -65,10 +78,15 @@ export function initializeSocket(httpServer) {
 }
 
 export function syncVerifiedProviderSocket(providerId, providerStatus) {
-  if (!io || providerStatus !== "Verified") return;
+  if (!io) return;
   const userRoom = `user:${providerId}`;
-  io.in(userRoom).socketsJoin(verifiedProvidersRoom);
-  io.to(userRoom).emit("provider:status-updated");
+  if (providerStatus === "Verified") io.in(userRoom).socketsJoin(verifiedProvidersRoom);
+  else io.in(userRoom).socketsLeave(verifiedProvidersRoom);
+  io.to(userRoom).emit("provider:status-updated", { providerStatus });
+}
+
+export function emitAdminEvent(eventName, payload) {
+  io?.to("admins").emit(eventName, payload);
 }
 
 export function getIO() {

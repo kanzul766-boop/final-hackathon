@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canProviderDeclineBooking, canTransition, formatTrackingNumber } from "../src/domain/booking.js";
+import {
+  buildStatusNotificationRecipients,
+  canProviderDeclineBooking,
+  canTransition,
+  formatStatusHistoryNote,
+  formatTrackingNumber,
+  isStatusNoteWithinLimit,
+} from "../src/domain/booking.js";
 
 test("tracking numbers use the Sahulat year and padded sequence format", () => {
   assert.equal(formatTrackingNumber(2026, 1), "SH-2026-0001");
@@ -34,4 +41,54 @@ test("only the verified service-assigned provider can decline a requested bookin
   assert.equal(canProviderDeclineBooking({ ...booking, bookingStatus: "Accepted" }), false);
   assert.equal(canProviderDeclineBooking({ ...booking, bookingProviderId: "provider-1" }), false);
   assert.equal(canProviderDeclineBooking({ ...booking, assignedProviderId: null }), false);
+});
+
+test("status notes respect the persisted history limit and provider decline label", () => {
+  assert.equal(isStatusNoteWithinLimit("x".repeat(500)), true);
+  assert.equal(isStatusNoteWithinLimit("x".repeat(501)), false);
+  assert.equal(formatStatusHistoryNote("  On my way  "), "On my way");
+  assert.equal(formatStatusHistoryNote("  Customer unavailable  ", true), "Provider declined: Customer unavailable");
+  assert.equal(formatStatusHistoryNote(undefined, true), "Provider declined");
+});
+
+test("booking status notifications target the customer and distinct assigned provider", () => {
+  const booking = {
+    _id: "booking-1",
+    trackingNumber: "SH-2026-0001",
+    customer: "customer-1",
+    provider: "provider-1",
+  };
+  assert.deepEqual(
+    buildStatusNotificationRecipients({ booking, status: "Accepted", actor: "Provider" }),
+    [
+      {
+        recipient: "customer-1",
+        title: "Booking update",
+        message: "SH-2026-0001 is now Accepted.",
+        booking: "booking-1",
+      },
+      {
+        recipient: "provider-1",
+        title: "Job update",
+        message: "Provider updated the booking to Accepted.",
+        booking: "booking-1",
+      },
+    ],
+  );
+  assert.equal(
+    buildStatusNotificationRecipients({
+      booking: { ...booking, provider: null },
+      status: "Cancelled",
+      actor: "Customer",
+    }).length,
+    1,
+  );
+  assert.equal(
+    buildStatusNotificationRecipients({
+      booking: { ...booking, provider: "customer-1" },
+      status: "Completed",
+      actor: "Provider",
+    }).length,
+    1,
+  );
 });

@@ -1,4 +1,5 @@
 import Notification from "../models/notification.model.js";
+import { emitUnreadCount } from "../services/notifications.service.js";
 import { HttpError } from "../utils/http.js";
 
 export async function listNotifications(req, res) {
@@ -16,6 +17,7 @@ export async function markNotificationRead(req, res) {
     { new: true },
   );
   if (!notification) throw new HttpError(404, "Notification not found");
+  emitUnreadCount(req.user.id);
   return res.json({ notification });
 }
 
@@ -24,5 +26,6 @@ export async function markAllRead(req, res) {
     { recipient: req.user.id, readAt: null },
     { $set: { readAt: new Date() } },
   );
+  emitUnreadCount(req.user.id);
   return res.json({ modifiedCount: result.modifiedCount });
 }

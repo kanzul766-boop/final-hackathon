@@ -46,7 +46,7 @@ Requirements: Node.js 22.13+ and MongoDB Atlas (or another MongoDB replica set; 
    Copy-Item .env.example .env
    ```
 
-   Set `MONGODB_URI`, a random `JWT_SECRET` of at least 32 characters, `ADMIN_INVITE_CODE`, `CLIENT_ORIGIN`, and Cloudinary credentials. Do not commit `.env`.
+   Set `MONGODB_URI` with an explicit database name, a random `JWT_SECRET` of at least 32 characters, `ADMIN_INVITE_CODE`, `CLIENT_ORIGIN`, and Cloudinary credentials. Do not commit `.env`.
 
 2. Set synthetic demo credentials in `backend/.env` for `SEED_CUSTOMER_EMAIL/PASSWORD`, `SEED_PROVIDER_EMAIL/PASSWORD`, and `SEED_ADMIN_EMAIL/PASSWORD`, then seed:
 
@@ -111,6 +111,8 @@ All protected REST calls accept `Authorization: Bearer <JWT>`. Public service br
 
 Booking state transitions are `Requested → Accepted → On the way → In Progress → Completed`; cancellation is allowed before work starts. A verified provider assigned to a service can decline its Requested booking, which moves it to `Cancelled` and records a provider-decline history note. Category-wide unassigned requests remain open for other providers. A provider must be verified to accept a job and only the assigned provider can advance an accepted booking. Customers can cancel only their own Requested or Accepted booking. Status history is written by the backend and is never accepted from a client update payload.
 
+Service prices must be at least Rs 1 so every booking can be paid through the simulated wallet.
+
 `POST /api/bookings/:id/pay` and `POST /api/wallet/top-up` require an `Idempotency-Key` header (8–120 characters). Keys are scoped to a user. Payment records, balance changes and booking payment state are committed in a MongoDB transaction; retries with the same key return the original payment without a second debit.
 
 ## Realtime events
@@ -131,8 +133,8 @@ Socket.IO uses `auth: { token }` during connection. A provider joins the verifie
 
 ## Test assets
 
-- Automated unit tests cover tracking number formatting and permitted lifecycle transitions (`backend/test/booking.test.js`).
-- A MongoDB integration workflow covers invite-only registration, login, role/ownership guards, provider review, the full booking lifecycle, Socket.IO new-job/status events, notifications and wallet idempotency. Configure `TEST_MONGODB_URI` to a dedicated database whose name contains `test` and run `npm test`. Add Cloudinary backend credentials to exercise real multipart document upload in that test.
+- Database-independent unit tests cover auth/role gates, booking ownership/history/notifications, admin filter validation, service and wallet amounts, payment replay matching and transaction topology (`backend/test/*.test.js`, excluding the `*.integration.test.js` files).
+- A MongoDB integration workflow covers invite-only registration, login, role/ownership guards, provider review, the full booking lifecycle, Socket.IO new-job/status events, notifications and wallet idempotency. Configure `TEST_MONGODB_URI` for the dedicated `sahulat_test` database and run `npm run test:integration`; see [backend/INTEGRATION_TESTING.md](./backend/INTEGRATION_TESTING.md) for safe setup and topology verification. Cloudinary credentials are optional and only needed to exercise real multipart document upload.
 - Import `backend/postman/Sahulat.postman_collection.json` into Postman and set the environment/collection tokens to exercise role authorization, provider review, booking workflow, wallet retry/idempotency and notifications against a configured MongoDB instance.
 
 AI coding assistance was used while transforming the starter project; implementation details and the task mapping are documented above.

@@ -2,8 +2,10 @@ import mongoose from "mongoose";
 import Notification from "../models/notification.model.js";
 import User from "../models/users.model.js";
 import { SERVICE_CATEGORIES } from "../models/service.model.js";
+import { canSubmitProviderApplication } from "../domain/access-control.js";
 import { uploadDocument } from "../services/storage.service.js";
-import { getIO, syncVerifiedProviderSocket } from "../socket.js";
+import { emitAdminEvent, syncVerifiedProviderSocket } from "../socket.js";
+import { emitNotifications } from "../services/notifications.service.js";
 import { HttpError } from "../utils/http.js";
 
 export async function submitApplication(req, res) {
@@ -31,7 +33,7 @@ export async function submitApplication(req, res) {
   if (req.files.length > 5) throw new HttpError(400, "You can upload at most 5 documents");
   const applicant = await User.findOne({ _id: req.user.id, role: "Provider" }).select("providerStatus");
   if (!applicant) throw new HttpError(404, "Provider account not found");
-  if (["Pending", "Verified"].includes(applicant.providerStatus)) {
+  if (!canSubmitProviderApplication(applicant.providerStatus)) {
     throw new HttpError(409, "Your application is already under review or verified");
   }
   const validSignature = (file) => {
@@ -46,7 +48,11 @@ export async function submitApplication(req, res) {
     const stored = await uploadDocument(file, "sahulat/provider-documents");
     return { url: stored.secure_url, publicId: stored.public_id, name: file.originalname };
   }));
-  const user = await User.findByIdAndUpdate(req.user.id, {
+  const user = await User.findOneAndUpdate({
+    _id: req.user.id,
+    role: "Provider",
+    providerStatus: applicant.providerStatus,
+  }, {
     $set: {
       phone: phone?.trim() || "",
       area: area?.trim() || "",
@@ -58,7 +64,12 @@ export async function submitApplication(req, res) {
       "providerProfile.rejectionReason": "",
     },
   }, { new: true, runValidators: true });
+  if (!user) throw new HttpError(409, "Your application status changed during submission. Refresh and retry.");
 
+  emitAdminEvent("provider:application:new", {
+    providerId: String(user._id),
+    providerStatus: user.providerStatus,
+  });
   return res.status(201).json({ message: "Application submitted for review", user });
 }
 
@@ -102,7 +113,11 @@ export async function reviewApplication(req, res) {
   } finally {
     await session.endSession();
   }
-  getIO()?.to(`user:${user._id}`).emit("notification:new", notification);
-  if (decision === "Verified") syncVerifiedProviderSocket(user._id, user.providerStatus);
+  emitNotifications([notification]);
+  syncVerifiedProviderSocket(user._id, user.providerStatus);
+  emitAdminEvent("provider:application:updated", {
+    providerId: String(user._id),
+    providerStatus: user.providerStatus,
+  });
   return res.json({ user });
 }

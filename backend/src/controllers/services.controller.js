@@ -1,5 +1,6 @@
 import Service, { SERVICE_CATEGORIES } from "../models/service.model.js";
 import User from "../models/users.model.js";
+import { parseServicePrice } from "../domain/service.js";
 import { HttpError } from "../utils/http.js";
 
 async function includeVerifiedProviders(services) {
@@ -18,7 +19,7 @@ async function includeVerifiedProviders(services) {
 }
 
 export async function listServices(req, res) {
-  const filter = { active: true };
+  const filter = { active: true, price: { $gte: 1 } };
   if (req.query.category) {
     if (!SERVICE_CATEGORIES.includes(req.query.category)) throw new HttpError(400, "Invalid service category");
     filter.category = req.query.category;
@@ -37,7 +38,11 @@ export async function listServices(req, res) {
 }
 
 export async function getService(req, res) {
-  const service = await Service.findOne({ _id: req.params.serviceId, active: true }).populate("provider", "name providerStatus");
+  const service = await Service.findOne({
+    _id: req.params.serviceId,
+    active: true,
+    price: { $gte: 1 },
+  }).populate("provider", "name providerStatus");
   if (!service) throw new HttpError(404, "Service not found");
   await includeVerifiedProviders([service]);
   return res.json({ service });
@@ -50,8 +55,8 @@ export async function createService(req, res) {
     || !SERVICE_CATEGORIES.includes(category)) {
     throw new HttpError(400, "Name, description and a valid category are required");
   }
-  const numericPrice = Number(price);
-  if (!Number.isFinite(numericPrice) || numericPrice < 0) throw new HttpError(400, "Price must be a non-negative number");
+  const numericPrice = parseServicePrice(price);
+  if (numericPrice === null) throw new HttpError(400, "Price must be at least 1");
   if (provider) {
     const verifiedProvider = await User.findOne({
       _id: provider,
@@ -98,8 +103,8 @@ export async function updateService(req, res) {
   }
   for (const field of fields) if (req.body[field] !== undefined) service[field] = req.body[field];
   if (req.body.price !== undefined) {
-    const price = Number(req.body.price);
-    if (!Number.isFinite(price) || price < 0) throw new HttpError(400, "Price must be a non-negative number");
+    const price = parseServicePrice(req.body.price);
+    if (price === null) throw new HttpError(400, "Price must be at least 1");
     service.price = price;
   }
   await service.save();

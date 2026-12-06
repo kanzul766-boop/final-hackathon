@@ -4,8 +4,22 @@ import Counter from "../models/counter.model.js";
 import Notification from "../models/notification.model.js";
 import Service from "../models/service.model.js";
 import User from "../models/users.model.js";
-import { canProviderDeclineBooking, canTransition, formatTrackingNumber } from "../domain/booking.js";
-import { emitBookingUpdate } from "../services/notifications.service.js";
+import {
+  buildStatusNotificationRecipients,
+  canProviderDeclineBooking,
+  canTransition,
+  formatStatusHistoryNote,
+  formatTrackingNumber,
+  isStatusNoteWithinLimit,
+} from "../domain/booking.js";
+import {
+  canCustomerCancelBooking,
+  canReadBooking,
+  isAssignedProvider,
+  isVerifiedProvider,
+  providerHasCategory,
+} from "../domain/access-control.js";
+import { emitBookingUpdate, emitNotifications } from "../services/notifications.service.js";
 import { getIO } from "../socket.js";
 import { HttpError } from "../utils/http.js";
 
@@ -23,7 +37,7 @@ export async function createBooking(req, res) {
   if (!Number.isFinite(date.getTime()) || date.getTime() < Date.now()) {
     throw new HttpError(400, "Choose a valid future date and time");
   }
-  const service = await Service.findOne({ _id: serviceId, active: true });
+  const service = await Service.findOne({ _id: serviceId, active: true, price: { $gte: 1 } });
   if (!service) throw new HttpError(404, "Service is not available");
 
   const year = new Date().getFullYear();
@@ -68,30 +82,33 @@ export async function createBooking(req, res) {
         }));
         storedNotifications = await Notification.insertMany(notifications, { session });
       }
+      booking = await Booking.findById(booking._id)
+        .session(session)
+        .populate({ path: "service", select: "name category price", options: { session } });
     });
   } finally {
     await session.endSession();
   }
 
-  if (providers.length) {
-    const newJob = {
-      _id: booking._id,
-      trackingNumber: booking.trackingNumber,
-      service: { name: service.name, category: service.category },
-      area: booking.area,
-      scheduledAt: booking.scheduledAt,
-      amount: booking.amount,
-    };
-    const io = getIO();
-    if (service.provider) io?.to(`user:${service.provider}`).emit("booking:new", newJob);
-    else io?.to("providers:verified").emit("booking:new", newJob);
-    storedNotifications.forEach((notification) => {
-      io?.to(`user:${notification.recipient}`).emit("notification:new", notification);
-    });
+  const newJob = {
+    _id: booking._id,
+    trackingNumber: booking.trackingNumber,
+    service: { name: service.name, category: service.category },
+    area: booking.area,
+    scheduledAt: booking.scheduledAt,
+    amount: booking.amount,
+  };
+  const io = getIO();
+  if (io) {
+    const rooms = ["admins", `user:${booking.customer}`];
+    if (providers.length) {
+      rooms.push(service.provider ? `user:${service.provider}` : "providers:verified");
+    }
+    io.to(rooms).emit("booking:new", newJob);
   }
+  emitNotifications(storedNotifications);
 
-  const populated = await Booking.findById(booking._id).populate("service", "name category price");
-  return res.status(201).json({ booking: populated });
+  return res.status(201).json({ booking });
 }
 
 export async function listBookings(req, res) {
@@ -99,7 +116,7 @@ export async function listBookings(req, res) {
   if (req.user.role === "Customer") filter.customer = req.user.id;
   if (req.user.role === "Provider") {
     const user = await User.findById(req.user.id).select("providerStatus providerProfile.categories");
-    if (user?.providerStatus !== "Verified") throw new HttpError(403, "Provider verification is required to manage jobs");
+    if (!isVerifiedProvider(user?.providerStatus)) throw new HttpError(403, "Provider verification is required to manage jobs");
     filter.$or = [{ provider: req.user.id }];
     const assignedServices = await Service.find({ provider: req.user.id }).select("_id");
     const unassignedServices = await Service.find({
@@ -130,9 +147,12 @@ export async function getBooking(req, res) {
     .populate("provider", "name phone providerStatus")
     .populate("statusHistory.changedBy", "name role");
   if (!booking) throw new HttpError(404, "Booking not found");
-  const isOwner = String(booking.customer._id) === req.user.id;
-  const isProvider = booking.provider && String(booking.provider._id) === req.user.id;
-  if (req.user.role !== "Admin" && !isOwner && !isProvider) throw new HttpError(403, "You cannot access this booking");
+  if (!canReadBooking({
+    role: req.user.role,
+    userId: req.user.id,
+    customerId: booking.customer._id,
+    providerId: booking.provider?._id,
+  })) throw new HttpError(403, "You cannot access this booking");
   return res.json({ booking });
 }
 
@@ -142,6 +162,9 @@ export async function updateBookingStatus(req, res) {
     throw new HttpError(400, "Invalid next booking status");
   }
   if (note !== undefined && typeof note !== "string") throw new HttpError(400, "Status note must be text");
+  if (note !== undefined && !isStatusNoteWithinLimit(note)) {
+    throw new HttpError(400, "Status note must be 500 characters or fewer");
+  }
   const booking = await Booking.findById(req.params.bookingId);
   if (!booking) throw new HttpError(404, "Booking not found");
   if (!canTransition(booking.status, status)) throw new HttpError(409, `Cannot move a booking from ${booking.status} to ${status}`);
@@ -151,10 +174,10 @@ export async function updateBookingStatus(req, res) {
   if (status === "Accepted") {
     if (req.user.role !== "Provider" || booking.provider) throw new HttpError(403, "Only a verified provider can accept an unassigned request");
     const provider = await User.findById(req.user.id).select("providerStatus providerProfile.categories");
-    if (provider?.providerStatus !== "Verified") throw new HttpError(403, "Provider verification is required");
+    if (!isVerifiedProvider(provider?.providerStatus)) throw new HttpError(403, "Provider verification is required");
     const service = await Service.findById(booking.service).select("provider category");
     if (!service) throw new HttpError(409, "The service for this booking is no longer available");
-    if (!provider.providerProfile.categories.includes(service.category)) {
+    if (!providerHasCategory(provider.providerProfile?.categories, service.category)) {
       throw new HttpError(403, "This job is outside your verified service categories");
     }
     if (service?.provider && String(service.provider) !== req.user.id) {
@@ -162,7 +185,12 @@ export async function updateBookingStatus(req, res) {
     }
     newProvider = req.user.id;
   } else if (status === "Cancelled" && req.user.role === "Customer") {
-    if (String(booking.customer) !== req.user.id || !["Requested", "Accepted"].includes(booking.status)) {
+    if (!canCustomerCancelBooking({
+      role: req.user.role,
+      userId: req.user.id,
+      customerId: booking.customer,
+      status: booking.status,
+    })) {
       throw new HttpError(403, "You can only cancel your own booking before work begins");
     }
   } else if (status === "Cancelled" && req.user.role === "Provider" && booking.status === "Requested") {
@@ -183,16 +211,18 @@ export async function updateBookingStatus(req, res) {
     }
     providerDecline = true;
   } else {
-    if (req.user.role !== "Provider" || String(booking.provider) !== req.user.id) {
+    if (!isAssignedProvider({
+      role: req.user.role,
+      userId: req.user.id,
+      providerId: booking.provider,
+    })) {
       throw new HttpError(403, "Only the assigned provider can change this job status");
     }
   }
 
   const query = { _id: booking._id, status: booking.status, provider: booking.provider || null };
   const actor = req.user.role === "Customer" ? "Customer" : "Provider";
-  const historyNote = providerDecline
-    ? `Provider declined${note?.trim() ? `: ${note.trim()}` : ""}`.slice(0, 500)
-    : note?.trim() || "";
+  const historyNote = formatStatusHistoryNote(note, providerDecline);
   const session = await mongoose.startSession();
   let updatedRecord;
   let storedNotifications = [];
@@ -204,41 +234,28 @@ export async function updateBookingStatus(req, res) {
       }, { new: true, runValidators: true, session });
       if (!updatedRecord) throw new HttpError(409, "Booking changed while you were updating it. Refresh and retry.");
 
-      const recipients = [{
-        recipient: updatedRecord.customer,
-        title: "Booking update",
-        message: `${updatedRecord.trackingNumber} is now ${status}.`,
-      }];
-      if (updatedRecord.provider && String(updatedRecord.provider) !== String(updatedRecord.customer)) {
-        recipients.push({
-          recipient: updatedRecord.provider,
-          title: "Job update",
-          message: `${actor} updated the booking to ${status}.`,
-        });
-      }
       storedNotifications = await Notification.insertMany(
-        recipients.map((notification) => ({ ...notification, booking: updatedRecord._id })),
+        buildStatusNotificationRecipients({ booking: updatedRecord, status, actor }),
         { session },
       );
+      updatedRecord = await Booking.findById(updatedRecord._id)
+        .session(session)
+        .populate({ path: "service", select: "name category price", options: { session } })
+        .populate({ path: "provider", select: "name phone", options: { session } })
+        .populate({ path: "customer", select: "name", options: { session } });
     });
   } finally {
     await session.endSession();
   }
-  const updated = await Booking.findById(updatedRecord._id)
-    .populate("service", "name category price")
-    .populate("provider", "name phone")
-    .populate("customer", "name");
-  storedNotifications.forEach((notification) => {
-    getIO()?.to(`user:${notification.recipient}`).emit("notification:new", notification);
-  });
+  emitNotifications(storedNotifications);
   const payload = {
-    bookingId: String(updated._id),
-    trackingNumber: updated.trackingNumber,
-    status: updated.status,
-    statusHistory: updated.statusHistory,
+    bookingId: String(updatedRecord._id),
+    trackingNumber: updatedRecord.trackingNumber,
+    status: updatedRecord.status,
+    statusHistory: updatedRecord.statusHistory,
   };
-  emitBookingUpdate(updated, payload);
-  return res.json({ booking: updated });
+  emitBookingUpdate(updatedRecord, payload);
+  return res.json({ booking: updatedRecord });
 }
 
 export async function trackPublicBooking(req, res) {

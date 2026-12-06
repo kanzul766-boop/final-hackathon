@@ -8,6 +8,8 @@
   "main": "server.js",
   "scripts": {
     "test": "node --test",
+    "test:integration": "node --test test/platform.integration.test.js test/booking-decline.integration.test.js",
+    "test:db-check": "node scripts/check-test-mongodb.js",
     "start": "node server.js",
     "dev": "node --watch server.js",
     "seed": "node src/db/seed.js"

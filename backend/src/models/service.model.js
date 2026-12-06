@@ -7,7 +7,7 @@ const serviceSchema = new mongoose.Schema({
   description: { type: String, required: true, trim: true, maxlength: 2000 },
   category: { type: String, required: true, enum: SERVICE_CATEGORIES },
   provider: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
-  price: { type: Number, required: true, min: 0 },
+  price: { type: Number, required: true, min: 1 },
   durationMinutes: { type: Number, min: 15, default: 60 },
   area: { type: String, trim: true, default: "All areas" },
   imageUrl: { type: String, default: "" },

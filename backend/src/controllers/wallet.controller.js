@@ -2,6 +2,12 @@ import mongoose from "mongoose";
 import Booking from "../models/booking.model.js";
 import Payment from "../models/payment.model.js";
 import User from "../models/users.model.js";
+import {
+  isValidBookingCharge,
+  matchesPaymentReplay,
+  parseTopUpAmount,
+} from "../domain/wallet.js";
+import { canReadCustomerResource } from "../domain/access-control.js";
 import { HttpError } from "../utils/http.js";
 
 function getIdempotencyKey(req) {
@@ -15,8 +21,7 @@ function getIdempotencyKey(req) {
 async function findReplay(key, userId, kind, bookingId = null) {
   const previous = await Payment.findOne({ idempotencyKey: key });
   if (!previous) return null;
-  if (String(previous.customer) !== userId || previous.kind !== kind
-    || String(previous.booking || "") !== String(bookingId || "")) {
+  if (!matchesPaymentReplay(previous, { userId, kind, bookingId })) {
     throw new HttpError(409, "This idempotency key was already used for a different payment");
   }
   return previous;
@@ -40,8 +45,8 @@ export async function getWallet(req, res) {
 
 export async function topUpWallet(req, res) {
   const key = getIdempotencyKey(req);
-  const amount = Number(req.body.amount);
-  if (!Number.isInteger(amount) || amount < 100 || amount > 100000) {
+  const amount = parseTopUpAmount(req.body.amount);
+  if (amount === null) {
     throw new HttpError(400, "Top-up must be a whole amount between Rs 100 and Rs 100,000");
   }
   const replay = await findReplay(key, req.user.id, "Wallet top-up");
@@ -99,6 +104,9 @@ export async function payForBooking(req, res) {
         status: { $ne: "Cancelled" },
       }).session(session);
       if (!booking) throw new HttpError(404, "Unpaid booking not found");
+      if (!isValidBookingCharge(booking.amount)) {
+        throw new HttpError(409, "This booking does not have a valid amount to pay");
+      }
 
       const user = await User.findOneAndUpdate(
         { _id: req.user.id, walletBalance: { $gte: booking.amount } },
@@ -136,7 +144,11 @@ export async function getReceipt(req, res) {
     .populate("service", "name category")
     .populate("customer", "name email");
   if (!booking) throw new HttpError(404, "Booking not found");
-  if (req.user.role !== "Admin" && String(booking.customer._id) !== req.user.id) {
+  if (!canReadCustomerResource({
+    role: req.user.role,
+    userId: req.user.id,
+    customerId: booking.customer._id,
+  })) {
     throw new HttpError(403, "You cannot access this receipt");
   }
   const payment = await Payment.findOne({ booking: booking._id, kind: "Booking" });

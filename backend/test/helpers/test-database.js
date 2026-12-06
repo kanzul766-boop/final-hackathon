@@ -9,7 +9,11 @@ function databaseNameFromUri(uri, variableName) {
     throw new Error(`${variableName} must be a valid MongoDB URI`);
   }
 
-  const pathName = parsed.pathname.split("/").filter(Boolean)[0];
+  const pathSegments = parsed.pathname.split("/").filter(Boolean);
+  if (pathSegments.length > 1) {
+    throw new Error(`${variableName} must contain exactly one database name`);
+  }
+  const pathName = pathSegments[0];
   const databaseName = pathName || parsed.searchParams.get("dbName") || "";
   if (!databaseName) throw new Error(`${variableName} must include a database name`);
   try {
@@ -32,8 +36,8 @@ export function validateTestDatabaseUri(testUri, productionUri) {
 
   const testDatabaseName = databaseNameFromUri(testUri, "TEST_MONGODB_URI");
   const productionDatabaseName = databaseNameFromUri(productionUri, "MONGODB_URI");
-  if (!/test/i.test(testDatabaseName)) {
-    throw new Error('TEST_MONGODB_URI database name must contain "test"');
+  if (testDatabaseName !== "sahulat_test") {
+    throw new Error('TEST_MONGODB_URI database name must be exactly "sahulat_test"');
   }
   if (testDatabaseName.toLowerCase() === productionDatabaseName.toLowerCase()) {
     throw new Error("TEST_MONGODB_URI database name must differ from MONGODB_URI");

@@ -26,10 +26,37 @@ test("MongoDB URI and JWT secret are required and validated in every environment
     () => validateEnvironmentConfig({ ...localConfig, MONGODB_URI: "not-a-mongo-uri" }),
     /MONGODB_URI must be a valid/,
   );
+  for (const MONGODB_URI of [
+    "mongodb://localhost:27017",
+    "mongodb+srv://cluster.example.test",
+    "mongodb://localhost:27017/sahulat/extra",
+  ]) {
+    assert.throws(
+      () => validateEnvironmentConfig({ ...localConfig, MONGODB_URI }),
+      /MONGODB_URI must be a valid/,
+    );
+  }
+  assert.doesNotThrow(() => validateEnvironmentConfig({
+    ...localConfig,
+    MONGODB_URI: "mongodb+srv://cluster.example.test/?dbName=sahulat",
+  }));
   assert.throws(
     () => validateEnvironmentConfig({ ...localConfig, JWT_SECRET: "short" }),
     /JWT_SECRET must be at least 32 characters/,
   );
+});
+
+test("JWT expiration is validated before account creation can persist", () => {
+  assert.doesNotThrow(() => validateEnvironmentConfig({
+    ...localConfig,
+    JWT_EXPIRES_IN: "1h",
+  }));
+  for (const JWT_EXPIRES_IN of ["not-a-duration", "0s", "-1d", ""]) {
+    assert.throws(
+      () => validateEnvironmentConfig({ ...localConfig, JWT_EXPIRES_IN }),
+      /JWT_EXPIRES_IN must be a positive valid JWT duration/,
+    );
+  }
 });
 
 test("production requires admin invite, all Cloudinary settings, and HTTPS origins", () => {

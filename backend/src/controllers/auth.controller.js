@@ -1,14 +1,11 @@
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import User from "../models/users.model.js";
 import { ADMIN_INVITE_CODE, JWT_EXPIRES_IN, JWT_SECRET } from "../config/env.js";
+import { canSelfRegister, createAuthToken, hasValidAdminInvite } from "../domain/auth.js";
 import { HttpError } from "../utils/http.js";
 
 function issueToken(user) {
-  return jwt.sign({ role: user.role }, JWT_SECRET, {
-    subject: String(user._id),
-    expiresIn: JWT_EXPIRES_IN,
-  });
+  return createAuthToken(user, JWT_SECRET, JWT_EXPIRES_IN);
 }
 
 async function createAccount({ name, email, password, role }) {
@@ -36,7 +33,7 @@ async function createAccount({ name, email, password, role }) {
 
 export async function register(req, res) {
   const role = req.body.role || "Customer";
-  if (!["Customer", "Provider"].includes(role)) {
+  if (!canSelfRegister(role)) {
     throw new HttpError(400, "Choose Customer or Provider. Admin accounts require an invite code.");
   }
   const result = await createAccount({ ...req.body, role });
@@ -45,7 +42,7 @@ export async function register(req, res) {
 
 export async function registerAdmin(req, res) {
   if (!ADMIN_INVITE_CODE) throw new HttpError(503, "Admin registration is not configured");
-  if (typeof req.body.inviteCode !== "string" || req.body.inviteCode !== ADMIN_INVITE_CODE) {
+  if (!hasValidAdminInvite(req.body.inviteCode, ADMIN_INVITE_CODE)) {
     throw new HttpError(403, "Invalid admin invite code");
   }
   const result = await createAccount({ ...req.body, role: "Admin" });

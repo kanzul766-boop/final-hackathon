@@ -1,7 +1,10 @@
-import Booking from "../models/booking.model.js";
+import Booking, { BOOKING_STATUSES } from "../models/booking.model.js";
 import Payment from "../models/payment.model.js";
-import Service from "../models/service.model.js";
+import Service, { SERVICE_CATEGORIES } from "../models/service.model.js";
 import User from "../models/users.model.js";
+import { parseAdminBookingFilters, parseAdminUserFilters } from "../domain/admin-filters.js";
+
+const USER_ROLES = ["Customer", "Provider", "Admin"];
 
 export async function getDashboard(req, res) {
   const [customers, providers, pendingProviders, totalBookings, byStatus, byCategory, byArea, revenue] = await Promise.all([
@@ -30,23 +33,27 @@ export async function getDashboard(req, res) {
 
 export async function listAdminBookings(req, res) {
   const filter = {};
-  if (req.query.status) filter.status = req.query.status;
-  if (req.query.area) {
-    const area = String(req.query.area).slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    filter.area = { $regex: area, $options: "i" };
-  }
-  if (req.query.category) {
-    const services = await Service.find({ category: req.query.category }).select("_id");
+  const { status, category, areaRegex, searchRegex } = parseAdminBookingFilters(
+    req.query,
+    BOOKING_STATUSES,
+    SERVICE_CATEGORIES,
+  );
+  if (status) filter.status = status;
+  if (areaRegex) filter.area = { $regex: areaRegex, $options: "i" };
+  if (category) {
+    const services = await Service.find({ category }).select("_id");
     filter.service = { $in: services.map((service) => service._id) };
   }
-  if (req.query.search) {
-    const term = String(req.query.search).trim().slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (searchRegex) {
     const matchingCustomers = await User.find({
       role: "Customer",
-      $or: [{ name: { $regex: term, $options: "i" } }, { email: { $regex: term, $options: "i" } }],
+      $or: [
+        { name: { $regex: searchRegex, $options: "i" } },
+        { email: { $regex: searchRegex, $options: "i" } },
+      ],
     }).select("_id");
     filter.$or = [
-      { trackingNumber: { $regex: term, $options: "i" } },
+      { trackingNumber: { $regex: searchRegex, $options: "i" } },
       { customer: { $in: matchingCustomers.map((user) => user._id) } },
     ];
   }
@@ -60,12 +67,14 @@ export async function listAdminBookings(req, res) {
 }
 
 export async function getAdminUsers(req, res) {
-  const { role, search } = req.query;
+  const { role, searchRegex } = parseAdminUserFilters(req.query, USER_ROLES);
   const filter = {};
-  if (["Customer", "Provider", "Admin"].includes(role)) filter.role = role;
-  if (search) {
-    const term = String(search).trim().slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    filter.$or = [{ name: { $regex: term, $options: "i" } }, { email: { $regex: term, $options: "i" } }];
+  if (role) filter.role = role;
+  if (searchRegex) {
+    filter.$or = [
+      { name: { $regex: searchRegex, $options: "i" } },
+      { email: { $regex: searchRegex, $options: "i" } },
+    ];
   }
   const users = await User.find(filter).sort({ createdAt: -1 }).limit(100);
   return res.json({ users });

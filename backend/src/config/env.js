@@ -22,6 +22,7 @@ export function validateEnvironment() {
   validateEnvironmentConfig({
     MONGODB_URI,
     JWT_SECRET,
+    JWT_EXPIRES_IN,
     ADMIN_INVITE_CODE,
     CLOUDINARY_CLOUD_NAME,
     CLOUDINARY_API_KEY,

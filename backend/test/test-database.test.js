@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateTestDatabaseUri } from "./helpers/test-database.js";
 
-const productionUri = "mongodb://localhost:27017/sahulat";
+const productionUri = "mongodb://production-host:27017/sahulat";
 
 test("accepts a distinct test database", () => {
   assert.equal(
@@ -28,14 +28,20 @@ test("rejects a test URI using the production database name", () => {
   );
 });
 
-test("requires the test database name to contain test", () => {
-  assert.throws(
-    () => validateTestDatabaseUri("mongodb://localhost:27017/sahulat_staging", productionUri),
-    /must contain "test"/,
-  );
+test("requires the exact dedicated test database name", () => {
+  for (const databaseName of ["sahulat", "sahulat_staging", "sahulat_test_extra", "Sahulat_test"]) {
+    assert.throws(
+      () => validateTestDatabaseUri(`mongodb://localhost:27017/${databaseName}`, productionUri),
+      /must be exactly "sahulat_test"/,
+    );
+  }
 });
 
 test("rejects malformed or database-less URIs", () => {
   assert.throws(() => validateTestDatabaseUri("not-a-mongodb-uri", productionUri), /valid MongoDB URI/);
   assert.throws(() => validateTestDatabaseUri("mongodb://localhost:27017", productionUri), /include a database name/);
+  assert.throws(
+    () => validateTestDatabaseUri("mongodb://localhost:27017/sahulat_test/extra", productionUri),
+    /exactly one database name/,
+  );
 });

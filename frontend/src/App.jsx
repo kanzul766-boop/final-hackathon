@@ -121,12 +121,21 @@ function useUnreadNotificationCount(user, socket) {
     api.get('/notifications')
       .then(({ data }) => { if (active) setUnread(data.unreadCount) })
       .catch((error) => console.error('Could not load notification count:', error.message))
-    const refresh = () => api.get('/notifications').then(({ data }) => setUnread(data.unreadCount))
+    const refresh = () => api.get('/notifications')
+      .then(({ data }) => { if (active) setUnread(data.unreadCount) })
+      .catch((error) => console.error('Could not refresh notification count:', error.message))
+    const updateUnreadCount = (payload) => {
+      if (Number.isInteger(payload?.unreadCount) && payload.unreadCount >= 0) {
+        setUnread(payload.unreadCount)
+      }
+    }
     socket?.on('notification:new', refresh)
+    socket?.on('notification:unread-count', updateUnreadCount)
     window.addEventListener('sahulat:notifications-updated', refresh)
     return () => {
       active = false
       socket?.off('notification:new', refresh)
+      socket?.off('notification:unread-count', updateUnreadCount)
       window.removeEventListener('sahulat:notifications-updated', refresh)
     }
   }, [user, socket])
@@ -515,9 +524,29 @@ function CustomerDashboard() {
   return <section className="page-section container">
     <div className="welcome-row"><div><span className="eyebrow">CUSTOMER DASHBOARD</span><h1>Assalam-o-alaikum, {user.name.split(' ')[0]}.</h1><p>Your services, bookings and wallet — all in one place.</p></div><Link className="button button-primary" to="/services">Book a service <span>→</span></Link></div>
     <ErrorMessage>{error}</ErrorMessage>
-    <div className="stat-grid two-stats"><StatCard label="Sahulat Wallet" value={money(balance)} icon={<WalletCards size={21} />} link="/wallet" action="Manage wallet" /><StatCard label="Your bookings" value={bookings.length} icon={<ClipboardList size={21} />} link="/track" action="Track a booking" /></div>
+    {loading
+      ? <div className="stat-grid two-stats" aria-label="Loading dashboard summary"><StatSkeleton /><StatSkeleton /></div>
+      : <div className="stat-grid two-stats"><StatCard label="Sahulat Wallet" value={money(balance)} icon={<WalletCards size={21} />} link="/wallet" action="Manage wallet" /><StatCard label="Your bookings" value={bookings.length} icon={<ClipboardList size={21} />} link="/track" action="Track a booking" /></div>}
     <div className="content-heading"><div><span className="eyebrow">YOUR ACTIVITY</span><h2>Recent bookings</h2></div><Link className="text-link" to="/track">Track with number <ArrowRight size={15} /></Link></div>
-    {loading ? <div className="page-loading"><span className="spinner" /> Loading bookings…</div> : !error && <BookingList bookings={bookings} onChanged={load} emptyTitle="No bookings yet" emptyMessage="When you book a service, its status and updates will show up here." />}
+    {loading
+      ? <div className="booking-list booking-list-skeleton" aria-label="Loading bookings"><BookingRowSkeleton /><BookingRowSkeleton /></div>
+      : !error && <BookingList bookings={bookings} onChanged={load} emptyTitle="No bookings yet" emptyMessage="When you book a service, its status and updates will show up here." />}
+  </section>
+}
+
+function StatSkeleton() {
+  return <div className="stat-skeleton" aria-hidden="true"><span /><i /><i /></div>
+}
+
+function BookingRowSkeleton() {
+  return <div className="booking-row-skeleton" aria-hidden="true"><span /><div><i /><i /></div><b /></div>
+}
+
+function AdminDashboardSkeleton() {
+  return <section className="page-section container">
+    <div className="admin-skeleton-heading"><i /><i /></div>
+    <div className="stat-grid admin-stats">{[1, 2, 3, 4].map((item) => <StatSkeleton key={item} />)}</div>
+    <div className="admin-columns"><div className="admin-panel admin-skeleton-panel"><i /><i /><i /><i /></div><div className="admin-panel admin-skeleton-panel"><i /><i /><i /></div></div>
   </section>
 }
 
@@ -538,7 +567,7 @@ function BookingList({ bookings, onChanged, emptyTitle, emptyMessage }) {
     socket.on('booking:new', refresh)
     return () => { socket.off('booking:updated', refresh); socket.off('booking:new', refresh) }
   }, [socket, onChanged])
-  if (!bookings.length) return <div className="empty-state"><span>▣</span><h3>{emptyTitle}</h3><p>{emptyMessage}</p></div>
+  if (!bookings.length) return <div className="empty-state"><span><ClipboardList size={23} strokeWidth={1.8} /></span><h3>{emptyTitle}</h3><p>{emptyMessage}</p></div>
   return <div className="booking-list">{bookings.map((booking) => {
     const service = booking.service || {}
     return <article className="booking-row" key={booking._id}>
@@ -759,6 +788,7 @@ function ProviderDashboard() {
   const [busyBookingId, setBusyBookingId] = useState('')
   const [notice, setNotice] = useState('')
   const [statusNotice, setStatusNotice] = useState('')
+  const [loadingJobs, setLoadingJobs] = useState(user.providerStatus === 'Verified')
   const [form, setForm] = useState({ categories: [], experienceYears: '0', bio: '', phone: user.phone || '', area: user.area || '', documents: [] })
   const fetchBookings = useCallback(async () => {
     const { data } = await api.get('/bookings')
@@ -785,6 +815,9 @@ function ProviderDashboard() {
       })
       .catch((requestError) => {
         if (active) setError(requestError.response?.data?.message || 'Provider jobs could not be loaded.')
+      })
+      .finally(() => {
+        if (active) setLoadingJobs(false)
       })
     return () => { active = false }
   }, [fetchBookings, user.providerStatus])
@@ -867,10 +900,10 @@ function ProviderDashboard() {
       />
     })}</div></>}
     <div className="content-heading"><div><span className="eyebrow">YOUR WORK</span><h2>Assigned jobs</h2></div></div>
-    {assigned.length ? <div className="job-grid">{assigned.map((booking) => {
+    {loadingJobs ? <div className="job-grid job-grid-skeleton" aria-label="Loading assigned jobs"><div /><div /><div /></div> : assigned.length ? <div className="job-grid">{assigned.map((booking) => {
       const next = ({ Accepted: 'On the way', 'On the way': 'In Progress', 'In Progress': 'Completed' })[booking.status]
       return <ProviderJob key={booking._id} booking={booking} busy={busy} onAction={() => updateStatus(booking._id, next)} action={next ? `Mark ${next}` : ''} />
-    })}</div> : !error && <div className="empty-state"><span>⌂</span><h3>No assigned jobs yet</h3><p>New matching service requests will appear here in real time.</p></div>}
+    })}</div> : !error && <div className="empty-state"><span><BriefcaseBusiness size={23} strokeWidth={1.8} /></span><h3>No assigned jobs yet</h3><p>New matching service requests will appear here in real time.</p></div>}
   </section>
 }
 
@@ -879,6 +912,7 @@ function ProviderJob({ booking, busy, declining, onAction, action, onDecline }) 
 }
 
 function AdminDashboard() {
+  const { socket } = useAuth()
   const [dashboard, setDashboard] = useState(null)
   const [applications, setApplications] = useState([])
   const [bookings, setBookings] = useState([])
@@ -911,6 +945,24 @@ function AdminDashboard() {
     const timer = window.setTimeout(filterBookings, 200)
     return () => window.clearTimeout(timer)
   }, [filterBookings])
+  useEffect(() => {
+    if (!socket) return undefined
+    const refreshBookings = () => {
+      void load()
+      filterBookings()
+    }
+    const refreshApplications = () => { void load() }
+    socket.on('booking:new', refreshBookings)
+    socket.on('booking:updated', refreshBookings)
+    socket.on('provider:application:new', refreshApplications)
+    socket.on('provider:application:updated', refreshApplications)
+    return () => {
+      socket.off('booking:new', refreshBookings)
+      socket.off('booking:updated', refreshBookings)
+      socket.off('provider:application:new', refreshApplications)
+      socket.off('provider:application:updated', refreshApplications)
+    }
+  }, [socket, load, filterBookings])
   async function review(providerId, decision) {
     let reason
     if (decision === 'Rejected') {
@@ -924,7 +976,7 @@ function AdminDashboard() {
     } catch (requestError) { setError(requestError.response?.data?.message || 'Provider review failed.') }
     finally { setBusyId('') }
   }
-  if (!dashboard && !error) return <div className="page-loading"><span className="spinner" /> Loading admin dashboard…</div>
+  if (!dashboard && !error) return <AdminDashboardSkeleton />
   return <section className="page-section container">
     <div className="welcome-row"><div><span className="eyebrow">SAHULAT MARKETPLACE ADMIN</span><h1>Marketplace overview.</h1><p>Review providers, monitor service requests and follow platform activity.</p></div><button className="button button-outline" onClick={load}><RefreshCw size={16} /> Refresh data</button></div>
     <ErrorMessage>{error}</ErrorMessage>

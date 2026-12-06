@@ -1,31 +1,79 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700;750;800&display=swap');
 
 :root {
-  font-family: 'DM Sans', sans-serif;
-  color: #15241d;
-  background: #fbfcfa;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #252a28;
+  background: #f8f7f2;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --green: #15734d;
-  --green-dark: #10563c;
-  --green-pale: #e7f2eb;
-  --navy: #183229;
-  --ink: #15241d;
-  --muted: #78847d;
-  --line: #e3e9e4;
-  --paper: #fff;
-  --cream: #f4f7f1;
-  --amber: #c58a37;
+  -moz-osx-font-smoothing: grayscale;
   font-optical-sizing: auto;
+  --forest: #123c32;
+  --sage: #e7f0e9;
+  --ivory: #f8f7f2;
+  --gold: #e8b96a;
+  --charcoal: #252a28;
+  --green: #123c32;
+  --green-dark: #0e3028;
+  --green-pale: #e7f0e9;
+  --navy: #123c32;
+  --ink: #252a28;
+  --muted: #748179;
+  --line: #e0e4da;
+  --paper: #fff;
+  --cream: #f8f7f2;
+  --amber: #e8b96a;
 }
 
-* { box-sizing: border-box; }
-html { min-width: 320px; scroll-behavior: smooth; }
-body { margin: 0; min-width: 320px; min-height: 100vh; }
-button, input, select, textarea { font: inherit; }
-button, a { -webkit-tap-highlight-color: transparent; }
-button { color: inherit; }
-a { color: inherit; text-decoration: none; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #6ab68a; outline-offset: 3px; }
-::selection { color: white; background: var(--green); }
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  color: var(--charcoal);
+  background: var(--ivory);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  color: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+
+::selection {
+  color: var(--ivory);
+  background: var(--forest);
+}

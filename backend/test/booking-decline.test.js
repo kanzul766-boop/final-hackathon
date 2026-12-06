@@ -30,12 +30,23 @@ test("provider decline persists Cancelled and a Provider declined history entry"
   let update;
   let updatedRecord;
   let bookingReads = 0;
+  let activeSession;
+  let session;
+  let statusWriteSession;
+  let notificationSession;
+  let populateReadSession;
+  let populateReadDuringTransaction;
 
   try {
     Booking.findById = () => {
       bookingReads += 1;
       if (bookingReads === 1) return booking;
       return {
+        session(value) {
+          populateReadSession = value;
+          populateReadDuringTransaction = activeSession === session;
+          return this;
+        },
         populate() {
           return this;
         },
@@ -44,8 +55,9 @@ test("provider decline persists Cancelled and a Provider declined history entry"
         },
       };
     };
-    Booking.findOneAndUpdate = async (_filter, updateDocument) => {
+    Booking.findOneAndUpdate = async (_filter, updateDocument, options) => {
       update = updateDocument;
+      statusWriteSession = options.session;
       updatedRecord = {
         ...booking,
         ...updateDocument.$set,
@@ -59,11 +71,22 @@ test("provider decline persists Cancelled and a Provider declined history entry"
     User.findById = () => ({
       select: async () => ({ providerStatus: "Verified" }),
     });
-    Notification.insertMany = async () => [];
-    mongoose.startSession = async () => ({
-      withTransaction: async (callback) => callback(),
+    Notification.insertMany = async (_notifications, options) => {
+      notificationSession = options.session;
+      return [];
+    };
+    session = {
+      withTransaction: async (callback) => {
+        activeSession = session;
+        try {
+          return await callback();
+        } finally {
+          activeSession = null;
+        }
+      },
       endSession: async () => {},
-    });
+    };
+    mongoose.startSession = async () => session;
 
     const response = {
       json(body) {
@@ -83,6 +106,11 @@ test("provider decline persists Cancelled and a Provider declined history entry"
     assert.equal(update.$push.statusHistory.note, "Provider declined");
     assert.equal(response.body.booking.status, "Cancelled");
     assert.equal(response.body.booking.statusHistory.at(-1).note, "Provider declined");
+    assert.equal(statusWriteSession, session);
+    assert.equal(notificationSession, session);
+    assert.equal(populateReadSession, session);
+    assert.equal(populateReadDuringTransaction, true);
+    assert.equal(activeSession, null);
   } finally {
     Booking.findById = originals.bookingFindById;
     Booking.findOneAndUpdate = originals.bookingFindOneAndUpdate;
@@ -90,5 +118,28 @@ test("provider decline persists Cancelled and a Provider declined history entry"
     Service.findById = originals.serviceFindById;
     User.findById = originals.userFindById;
     mongoose.startSession = originals.startSession;
+  }
+});
+
+test("booking status rejects overlong history notes before a database lookup", async () => {
+  const originalFindById = Booking.findById;
+  let bookingLookupAttempted = false;
+  Booking.findById = () => {
+    bookingLookupAttempted = true;
+    throw new Error("Booking lookup should not run");
+  };
+
+  try {
+    await assert.rejects(
+      updateBookingStatus({
+        body: { status: "Cancelled", note: "x".repeat(501) },
+        params: { bookingId: "507f1f77bcf86cd799439020" },
+        user: { id: "507f1f77bcf86cd799439011", role: "Customer" },
+      }, {}),
+      (error) => error.status === 400,
+    );
+    assert.equal(bookingLookupAttempted, false);
+  } finally {
+    Booking.findById = originalFindById;
   }
 });

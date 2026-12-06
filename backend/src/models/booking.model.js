@@ -25,7 +25,7 @@ const bookingSchema = new mongoose.Schema({
   address: { type: String, required: true, trim: true, maxlength: 300 },
   scheduledAt: { type: Date, required: true },
   notes: { type: String, trim: true, maxlength: 1000, default: "" },
-  amount: { type: Number, required: true, min: 0 },
+  amount: { type: Number, required: true, min: 1 },
   status: { type: String, enum: BOOKING_STATUSES, default: "Requested", required: true },
   statusHistory: { type: [historySchema], default: [] },
   paid: { type: Boolean, default: false },

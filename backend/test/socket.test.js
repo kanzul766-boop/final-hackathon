@@ -26,17 +26,30 @@ test("approval promotes an already-connected provider socket and refreshes its s
     findById: User.findById,
     findOneAndUpdate: User.findOneAndUpdate,
     notificationCreate: Notification.create,
+    notificationCount: Notification.countDocuments,
     startSession: mongoose.startSession,
   };
+  const session = {
+    withTransaction: async (callback) => callback(),
+    endSession: async () => {
+      session.ended = true;
+    },
+  };
+  let providerUpdateSession;
+  let notificationSession;
   User.findById = () => ({
     select: async () => ({ _id: providerId, role: "Provider", providerStatus: "Pending" }),
   });
-  User.findOneAndUpdate = async () => ({ _id: providerId, providerStatus: "Verified" });
-  Notification.create = async ([notification]) => [{ ...notification, _id: "507f1f77bcf86cd799439012" }];
-  mongoose.startSession = async () => ({
-    withTransaction: async (callback) => callback(),
-    endSession: async () => {},
-  });
+  User.findOneAndUpdate = async (_filter, _update, options) => {
+    providerUpdateSession = options.session;
+    return { _id: providerId, providerStatus: "Verified" };
+  };
+  Notification.create = async ([notification], options) => {
+    notificationSession = options.session;
+    return [{ ...notification, _id: "507f1f77bcf86cd799439012" }];
+  };
+  Notification.countDocuments = async () => 1;
+  mongoose.startSession = async () => session;
 
   const httpServer = createServer();
   const socketServer = initializeSocket(httpServer);
@@ -50,7 +63,9 @@ test("approval promotes an already-connected provider socket and refreshes its s
       transports: ["websocket"],
       reconnection: false,
     });
+    const initialUnreadCount = waitForEvent(client, "notification:unread-count");
     await waitForEvent(client, "connect");
+    await initialUnreadCount;
 
     assert.equal((await socketServer.in("providers:verified").fetchSockets()).length, 0);
 
@@ -59,6 +74,7 @@ test("approval promotes an already-connected provider socket and refreshes its s
 
     const statusUpdate = waitForEvent(client, "provider:status-updated");
     const newNotification = waitForEvent(client, "notification:new");
+    const updatedUnreadCount = waitForEvent(client, "notification:unread-count");
     const response = {
       statusCode: 200,
       status(code) {
@@ -78,7 +94,11 @@ test("approval promotes an already-connected provider socket and refreshes its s
     assert.equal(response.body.user.providerStatus, "Verified");
     await newNotification;
     await statusUpdate;
+    await updatedUnreadCount;
 
+    assert.equal(providerUpdateSession, session);
+    assert.equal(notificationSession, session);
+    assert.equal(session.ended, true);
     const promotedSockets = await socketServer.in("providers:verified").fetchSockets();
     assert.equal(promotedSockets.length, 1);
     assert.equal(promotedSockets[0].data.user.id, providerId);
@@ -92,6 +112,7 @@ test("approval promotes an already-connected provider socket and refreshes its s
     User.findById = originals.findById;
     User.findOneAndUpdate = originals.findOneAndUpdate;
     Notification.create = originals.notificationCreate;
+    Notification.countDocuments = originals.notificationCount;
     mongoose.startSession = originals.startSession;
   }
 });

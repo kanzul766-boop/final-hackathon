@@ -11,20 +11,55 @@ import {
   useLocation,
   useSearchParams,
 } from 'react-router-dom'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Bell,
+  BookOpen,
+  BriefcaseBusiness,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  CircleAlert,
+  ChevronRight,
+  Clock3,
+  ClipboardList,
+  HeartPulse,
+  House,
+  LayoutDashboard,
+  LogOut,
+  MapPin,
+  Menu,
+  Plus,
+  QrCode,
+  ReceiptText,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  UserRound,
+  WalletCards,
+  X,
+} from 'lucide-react'
 import { AuthProvider } from './context/AuthContext.jsx'
 import { useAuth } from './context/useAuth.js'
 import { api } from './services/api.js'
 import './App.css'
 
 const categories = [
-  { name: 'Home Services', icon: '⌂', description: 'Care for every corner of home' },
-  { name: 'Health', icon: '+', description: 'Appointments and wellbeing' },
-  { name: 'Tutoring', icon: '✎', description: 'Learning support that fits' },
-  { name: 'Bills', icon: '▤', description: 'Everyday bill assistance' },
+  { name: 'Home Services', icon: House, description: 'Care for every corner of home' },
+  { name: 'Health', icon: HeartPulse, description: 'Appointments and wellbeing' },
+  { name: 'Tutoring', icon: BookOpen, description: 'Learning support that fits' },
+  { name: 'Bills', icon: ReceiptText, description: 'Everyday bill assistance' },
 ]
 const money = (amount = 0) => `Rs ${Number(amount).toLocaleString('en-PK')}`
 const displayDate = (date) => new Date(date).toLocaleString('en-PK', { dateStyle: 'medium', timeStyle: 'short' })
 const roleHome = (role) => ({ Admin: '/admin', Provider: '/provider', Customer: '/dashboard' }[role] || '/')
+
+function CategoryIcon({ category, size = 22 }) {
+  const Icon = categories.find((item) => item.name === category)?.icon || Sparkles
+  return <Icon size={size} strokeWidth={1.8} aria-hidden="true" />
+}
 
 function ErrorMessage({ children }) {
   return children ? <div className="notice error" role="alert">{children}</div> : null
@@ -40,28 +75,8 @@ function ProtectedRoute({ roles, children }) {
 }
 
 function Header() {
-  const { user, signOut } = useAuth()
-  const [unread, setUnread] = useState(0)
-  const { socket } = useAuth()
-
-  useEffect(() => {
-    if (!user) {
-      return undefined
-    }
-    let active = true
-    api.get('/notifications')
-      .then(({ data }) => { if (active) setUnread(data.unreadCount) })
-      .catch((error) => console.error('Could not load notification count:', error.message))
-    const refresh = () => api.get('/notifications').then(({ data }) => setUnread(data.unreadCount))
-    socket?.on('notification:new', refresh)
-    window.addEventListener('sahulat:notifications-updated', refresh)
-    return () => {
-      active = false
-      socket?.off('notification:new', refresh)
-      window.removeEventListener('sahulat:notifications-updated', refresh)
-    }
-  }, [user, socket])
-
+  const { user, signOut, socket } = useAuth()
+  const unread = useUnreadNotificationCount(user, socket)
   return (
     <header className="site-header">
       <div className="header-inner">
@@ -79,7 +94,7 @@ function Header() {
           {user ? (
             <>
               <Link className="notification-link" to="/notifications" aria-label={`${unread} unread notifications`}>
-                <span>♧</span>{unread > 0 && <b>{unread > 9 ? '9+' : unread}</b>}
+                <Bell size={19} strokeWidth={1.8} />{unread > 0 && <b>{unread > 9 ? '9+' : unread}</b>}
               </Link>
               <Link className="user-chip" to="/profile"><span className="avatar">{user.name?.slice(0, 1).toUpperCase()}</span><span>{user.name?.split(' ')[0]}</span></Link>
               <button className="button button-outline button-small" onClick={signOut}>Sign out</button>
@@ -87,12 +102,126 @@ function Header() {
           ) : (
             <>
               <Link className="signin-link" to="/login">Sign in</Link>
-              <Link className="button button-primary button-small" to="/register">Get started</Link>
+              <Link className="button button-primary button-small" to="/register">Get started <ArrowRight size={15} /></Link>
             </>
           )}
         </div>
       </div>
     </header>
+  )
+}
+
+function useUnreadNotificationCount(user, socket) {
+  const [unread, setUnread] = useState(0)
+  useEffect(() => {
+    if (!user) {
+      return undefined
+    }
+    let active = true
+    api.get('/notifications')
+      .then(({ data }) => { if (active) setUnread(data.unreadCount) })
+      .catch((error) => console.error('Could not load notification count:', error.message))
+    const refresh = () => api.get('/notifications').then(({ data }) => setUnread(data.unreadCount))
+    socket?.on('notification:new', refresh)
+    window.addEventListener('sahulat:notifications-updated', refresh)
+    return () => {
+      active = false
+      socket?.off('notification:new', refresh)
+      window.removeEventListener('sahulat:notifications-updated', refresh)
+    }
+  }, [user, socket])
+  return unread
+}
+
+const navigationByRole = {
+  Customer: [
+    { label: 'Overview', to: '/dashboard', icon: LayoutDashboard },
+    { label: 'Find a service', to: '/services', icon: House },
+    { label: 'Track a booking', to: '/track', icon: ClipboardList },
+    { label: 'Sahulat Wallet', to: '/wallet', icon: WalletCards },
+  ],
+  Provider: [
+    { label: 'Overview', to: '/provider', icon: LayoutDashboard },
+    { label: 'Browse services', to: '/services', icon: House },
+    { label: 'Track a booking', to: '/track', icon: ClipboardList },
+  ],
+  Admin: [
+    { label: 'Overview', to: '/admin', icon: LayoutDashboard },
+    { label: 'Marketplace', to: '/services', icon: House },
+    { label: 'Booking tracker', to: '/track', icon: ClipboardList },
+  ],
+}
+
+function WorkspaceShell({ children }) {
+  const { user, signOut, socket } = useAuth()
+  const location = useLocation()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const unread = useUnreadNotificationCount(user, socket)
+  const navigation = navigationByRole[user.role] || navigationByRole.Customer
+  const pageTitle = location.pathname.startsWith('/bookings/')
+    ? 'Booking details'
+    : location.pathname.startsWith('/book/')
+      ? 'New booking'
+      : location.pathname.startsWith('/receipt/')
+        ? 'Payment receipt'
+        : ({
+          '/dashboard': 'Customer overview',
+          '/provider': 'Provider workspace',
+          '/admin': 'Admin overview',
+          '/wallet': 'Sahulat Wallet',
+          '/notifications': 'Notifications',
+          '/profile': 'Your profile',
+        }[location.pathname] || 'Your workspace')
+
+  function closeMenu() {
+    setMenuOpen(false)
+  }
+
+  return (
+    <div className={`workspace-shell workspace-${user.role.toLowerCase()}`}>
+      <button className={`workspace-scrim ${menuOpen ? 'is-visible' : ''}`} onClick={closeMenu} aria-label="Close navigation" tabIndex={menuOpen ? 0 : -1} />
+      <aside className={`workspace-sidebar ${menuOpen ? 'is-open' : ''}`}>
+        <Link className="brand workspace-brand" to={roleHome(user.role)} onClick={closeMenu} aria-label="Sahulat workspace home">
+          <span className="brand-mark"><i /><i /></span>
+          <span>Sahulat<small>EVERYDAY, EASIER</small></span>
+        </Link>
+        <div className="sidebar-account">
+          <span className="avatar sidebar-avatar">{user.name?.slice(0, 1).toUpperCase()}</span>
+          <span><strong>{user.name?.split(' ')[0]}</strong><small>{user.role}</small></span>
+          <CheckCircle2 className="account-check" size={16} aria-hidden="true" />
+        </div>
+        <span className="sidebar-label">WORKSPACE</span>
+        <nav className="workspace-nav" aria-label={`${user.role} navigation`}>
+          {navigation.map(({ label, to, icon: Icon }) => (
+            <NavLink key={to} to={to} end onClick={closeMenu} className={({ isActive }) => `workspace-nav-link${isActive ? ' active' : ''}`}>
+              <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+              <span>{label}</span>
+              {to === roleHome(user.role) && <span className="nav-indicator" />}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="sidebar-help"><ShieldCheck size={18} /><span><strong>Here for you</strong><small>Support for your Sahulat journey</small></span></div>
+          <button className="sidebar-signout" onClick={signOut}><LogOut size={17} /> Sign out</button>
+        </div>
+      </aside>
+      <div className="workspace-main">
+        <header className="workspace-topbar">
+          <button className="workspace-menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen}>
+            {menuOpen ? <X size={21} /> : <Menu size={21} />}
+          </button>
+          <div className="topbar-title"><span className="eyebrow">SAHULAT WORKSPACE</span><strong>{pageTitle}</strong></div>
+          <div className="topbar-actions">
+            <Link className="notification-link topbar-notifications" to="/notifications" aria-label={`${unread} unread notifications`}>
+              <Bell size={19} strokeWidth={1.8} />{unread > 0 && <b>{unread > 9 ? '9+' : unread}</b>}
+            </Link>
+            <Link className="topbar-profile" to="/profile"><span className="avatar">{user.name?.slice(0, 1).toUpperCase()}</span><span>{user.name?.split(' ')[0]}<small>{user.role}</small></span><ChevronRight size={15} /></Link>
+          </div>
+        </header>
+        <main className="workspace-content">{children}</main>
+        <footer className="workspace-footer"><span>© Sahulat · Your everyday, easier</span><span>Pakistan · Urdu & English</span></footer>
+      </div>
+    </div>
   )
 }
 
@@ -106,8 +235,8 @@ function Footer() {
   )
 }
 
-function Layout() {
-  return <><Header /><main className="main-content"><Routes>
+function AppRoutes() {
+  return <Routes>
     <Route path="/" element={<HomePage />} />
     <Route path="/services" element={<ServicesPage />} />
     <Route path="/services/:serviceId" element={<ServiceDetailPage />} />
@@ -125,7 +254,26 @@ function Layout() {
     <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
     <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
     <Route path="*" element={<NotFoundPage />} />
-  </Routes></main><Footer /></>
+  </Routes>
+}
+
+function Layout() {
+  const { user } = useAuth()
+  const { pathname } = useLocation()
+  const isWorkspacePath = pathname === '/dashboard'
+    || pathname === '/provider'
+    || pathname === '/admin'
+    || pathname === '/wallet'
+    || pathname === '/notifications'
+    || pathname === '/profile'
+    || pathname.startsWith('/bookings/')
+    || pathname.startsWith('/book/')
+    || pathname.startsWith('/receipt/')
+
+  if (user && isWorkspacePath) {
+    return <WorkspaceShell><AppRoutes /></WorkspaceShell>
+  }
+  return <><Header /><main className="main-content"><AppRoutes /></main><Footer /></>
 }
 
 function HomePage() {
@@ -147,18 +295,18 @@ function HomePage() {
           <h1>Life’s little<br /><em>needs, sorted.</em></h1>
           <p>Book trusted home, health and learning services, pay securely and stay in the loop — all in one place.</p>
           <div className="hero-actions"><Link className="button button-primary" to="/services">Explore services <span>→</span></Link><Link className="button button-light" to="/track">Track a booking</Link></div>
-          <div className="trust-line"><span>✓</span> Verified professionals <span className="trust-separator">·</span> Secure Sahulat Wallet <span className="trust-separator">·</span> Live updates</div>
+          <div className="trust-line"><span><Check size={12} strokeWidth={2.5} /></span> Verified professionals <span className="trust-separator">·</span> Secure Sahulat Wallet <span className="trust-separator">·</span> Live updates</div>
         </div>
         <div className="hero-visual" aria-hidden="true">
           <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
-          <div className="hero-card card-main"><div className="hero-card-top"><span className="hero-icon">⌂</span><span className="verified-tag">PROVIDER REVIEW</span></div><strong>Home, taken care of.</strong><p>Trusted help, right when you need it.</p><div className="hero-service-lines"><i /><i /><i /></div></div>
+          <div className="hero-card card-main"><div className="hero-card-top"><span className="hero-icon"><House size={24} /></span><span className="verified-tag"><ShieldCheck size={13} /> PROVIDER REVIEW</span></div><strong>Home, taken care of.</strong><p>Trusted help, right when you need it.</p><div className="hero-service-lines"><i /><i /><i /></div></div>
           <div className="hero-card card-small"><span className="live-dot" /> LIVE BOOKING TRACKER <strong>Updates from request to completion</strong></div>
-          <span className="hero-decor decor-one">✦</span><span className="hero-decor decor-two">✳</span>
+          <Sparkles className="hero-decor decor-one" size={23} /><Sparkles className="hero-decor decor-two" size={30} />
         </div>
       </section>
       <section className="section container">
         <div className="section-title"><div><span className="eyebrow">HOW CAN WE HELP?</span><h2>Everyday services,<br className="mobile-only" /> one easy place.</h2></div><Link className="text-link" to="/services">Explore all services <span>→</span></Link></div>
-        <div className="category-grid">{categories.map((category) => <Link className="category-card" key={category.name} to={`/services?category=${encodeURIComponent(category.name)}`}><span className="category-icon">{category.icon}</span><strong>{category.name}</strong><small>{category.description}</small><span className="category-arrow">↗</span></Link>)}</div>
+        <div className="category-grid">{categories.map((category) => <Link className="category-card" key={category.name} to={`/services?category=${encodeURIComponent(category.name)}`}><span className="category-icon"><category.icon size={21} strokeWidth={1.8} /></span><strong>{category.name}</strong><small>{category.description}</small><ArrowUpRight className="category-arrow" size={17} /></Link>)}</div>
       </section>
       <section className="section featured-section">
         <div className="container">
@@ -167,21 +315,20 @@ function HomePage() {
           {!error && <ServiceCards services={services} loading={loading} />}
         </div>
       </section>
-      <section className="promise-band"><div className="container promise-inner"><div><span className="promise-icon">✓</span><strong>People you can trust</strong><small>Provider applications are reviewed before verification.</small></div><div><span className="promise-icon">↻</span><strong>Updates as they happen</strong><small>Follow your booking from request to completion.</small></div><div><span className="promise-icon">₨</span><strong>Clear, secure payments</strong><small>Pay from your Sahulat Wallet with a receipt.</small></div></div></section>
+      <section className="promise-band"><div className="container promise-inner"><div><span className="promise-icon"><ShieldCheck size={19} /></span><strong>People you can trust</strong><small>Provider applications are reviewed before verification.</small></div><div><span className="promise-icon"><RefreshCw size={18} /></span><strong>Updates as they happen</strong><small>Follow your booking from request to completion.</small></div><div><span className="promise-icon"><WalletCards size={18} /></span><strong>Clear, secure payments</strong><small>Pay from your Sahulat Wallet with a receipt.</small></div></div></section>
     </>
   )
 }
 
 function ServiceCards({ services, loading }) {
   if (loading) return <div className="service-grid">{[1, 2, 3, 4].map((item) => <div className="service-skeleton" key={item}><span /><i /><i /></div>)}</div>
-  if (!services.length) return <div className="empty-state"><span>✦</span><h3>No services yet</h3><p>Services will appear here once they are added to the marketplace.</p></div>
+  if (!services.length) return <div className="empty-state"><span><House size={24} /></span><h3>No services yet</h3><p>Services will appear here once they are added to the marketplace.</p></div>
   return <div className="service-grid">{services.map((service) => <ServiceCard key={service._id} service={service} />)}</div>
 }
 
 function ServiceCard({ service }) {
-  const icon = categories.find((category) => category.name === service.category)?.icon || '✦'
   return <article className="service-card">
-    <Link className={`service-art art-${service.category?.toLowerCase().replaceAll(' ', '-')}`} to={`/services/${service._id}`}><span>{icon}</span><small>{service.category}</small></Link>
+    <Link className={`service-art art-${service.category?.toLowerCase().replaceAll(' ', '-')}`} to={`/services/${service._id}`}><span><CategoryIcon category={service.category} size={30} /></span><small>{service.category}</small></Link>
     <div className="service-card-body"><div className="service-card-heading"><Link to={`/services/${service._id}`}><h3>{service.name}</h3></Link><strong>{money(service.price)}</strong></div>
       <p>{service.description}</p>
       <div className="service-card-footer"><span>{service.durationMinutes || 60} min · {service.area || 'All areas'}</span>{service.provider?.providerStatus === 'Verified' && <span className="verified-label">✓ Verified</span>}</div>
@@ -217,12 +364,12 @@ function ServicesPage() {
   return <section className="page-section container">
     <div className="page-heading"><span className="eyebrow">THE SAHULAT MARKETPLACE</span><h1>Find the right <em>help.</em></h1><p>Browse practical services for home, health, learning and everyday bills.</p></div>
     <div className="filter-bar">
-      <label className="search-control"><span>⌕</span><input aria-label="Search services" placeholder="Search services…" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+      <label className="search-control"><Search size={19} aria-hidden="true" /><input aria-label="Search services" placeholder="Search services…" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
       <select aria-label="Filter by category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{categories.map((item) => <option key={item.name}>{item.name}</option>)}</select>
       <input className="area-control" aria-label="Filter by area" placeholder="Area (e.g. Lahore)" value={area} onChange={(event) => setArea(event.target.value)} />
     </div>
     <ErrorMessage>{error}</ErrorMessage>
-    {loading ? <div className="page-loading"><span className="spinner" /> Finding available services…</div> : error ? null : services.length ? <ServiceCards services={services} /> : <div className="empty-state"><span>⌕</span><h3>No matching services</h3><p>Try a different search or clear the category and area filters.</p><button className="button button-outline" onClick={() => { setSearch(''); setCategory(''); setArea('') }}>Clear filters</button></div>}
+    {loading ? <div className="page-loading"><span className="spinner" /> Finding available services…</div> : error ? null : services.length ? <ServiceCards services={services} /> : <div className="empty-state"><span><Search size={23} /></span><h3>No matching services</h3><p>Try a different search or clear the category and area filters.</p><button className="button button-outline" onClick={() => { setSearch(''); setCategory(''); setArea('') }}>Clear filters</button></div>}
   </section>
 }
 
@@ -236,14 +383,13 @@ function ServiceDetailPage() {
   }, [serviceId])
   if (error) return <section className="page-section container"><ErrorMessage>{error}</ErrorMessage><Link className="text-link" to="/services">← Back to services</Link></section>
   if (!service) return <div className="page-loading"><span className="spinner" /> Loading service…</div>
-  const icon = categories.find((category) => category.name === service.category)?.icon || '✦'
   return <section className="page-section container service-detail">
     <Link className="text-link" to="/services">← All services</Link>
-    <div className="detail-layout"><div className="detail-art"><span>{icon}</span><small>{service.category}</small></div><div className="detail-copy">
+    <div className="detail-layout"><div className="detail-art"><span><CategoryIcon category={service.category} size={53} /></span><small>{service.category}</small></div><div className="detail-copy">
       <span className="eyebrow">{service.category.toUpperCase()}</span><h1>{service.name}</h1><p>{service.description}</p>
-      {service.provider?.providerStatus === 'Verified' && <div className="provider-badge">✓ Verified Sahulat provider <strong>{service.provider.name}</strong></div>}
+      {service.provider?.providerStatus === 'Verified' && <div className="provider-badge"><ShieldCheck size={17} /> Verified Sahulat provider <strong>{service.provider.name}</strong></div>}
       <div className="detail-facts"><span><small>Starting from</small><strong>{money(service.price)}</strong></span><span><small>Typical duration</small><strong>{service.durationMinutes} minutes</strong></span><span><small>Coverage</small><strong>{service.area || 'All areas'}</strong></span></div>
-      <Link className="button button-primary" to={`/book/${service._id}`}>Book this service <span>→</span></Link>
+      <Link className="button button-primary" to={`/book/${service._id}`}>Book this service <ArrowRight size={17} /></Link>
     </div></div>
   </section>
 }
@@ -327,7 +473,7 @@ function BookingPage() {
   return <section className="page-section narrow-container">
     <Link className="text-link" to={service ? `/services/${service._id}` : '/services'}>← Back to service</Link>
     <div className="form-card"><span className="eyebrow">REQUEST A SERVICE</span><h1>Let’s get it <em>sorted.</em></h1><p>Share where and when you need help. The provider will confirm your request.</p>
-      {service && <div className="booking-summary"><span className="category-icon">{categories.find((item) => item.name === service.category)?.icon}</span><div><strong>{service.name}</strong><small>{service.category} · {service.durationMinutes} min</small></div><b>{money(service.price)}</b></div>}
+      {service && <div className="booking-summary"><span className="category-icon"><CategoryIcon category={service.category} size={21} /></span><div><strong>{service.name}</strong><small>{service.category} · {service.durationMinutes} min</small></div><b>{money(service.price)}</b></div>}
       <form className="form-stack" onSubmit={submit}>
         <label>Area<input required maxLength="100" placeholder="e.g. Gulberg, Lahore" value={values.area} onChange={(event) => setValues({ ...values, area: event.target.value })} /></label>
         <label>Service address<textarea required maxLength="300" rows="3" placeholder="Street, building and any helpful directions" value={values.address} onChange={(event) => setValues({ ...values, address: event.target.value })} /></label>
@@ -369,8 +515,8 @@ function CustomerDashboard() {
   return <section className="page-section container">
     <div className="welcome-row"><div><span className="eyebrow">CUSTOMER DASHBOARD</span><h1>Assalam-o-alaikum, {user.name.split(' ')[0]}.</h1><p>Your services, bookings and wallet — all in one place.</p></div><Link className="button button-primary" to="/services">Book a service <span>→</span></Link></div>
     <ErrorMessage>{error}</ErrorMessage>
-    <div className="stat-grid two-stats"><StatCard label="Sahulat Wallet" value={money(balance)} icon="₨" link="/wallet" action="Manage wallet" /><StatCard label="Your bookings" value={bookings.length} icon="▣" link="/track" action="Track a booking" /></div>
-    <div className="content-heading"><div><span className="eyebrow">YOUR ACTIVITY</span><h2>Recent bookings</h2></div><Link className="text-link" to="/track">Track with number <span>→</span></Link></div>
+    <div className="stat-grid two-stats"><StatCard label="Sahulat Wallet" value={money(balance)} icon={<WalletCards size={21} />} link="/wallet" action="Manage wallet" /><StatCard label="Your bookings" value={bookings.length} icon={<ClipboardList size={21} />} link="/track" action="Track a booking" /></div>
+    <div className="content-heading"><div><span className="eyebrow">YOUR ACTIVITY</span><h2>Recent bookings</h2></div><Link className="text-link" to="/track">Track with number <ArrowRight size={15} /></Link></div>
     {loading ? <div className="page-loading"><span className="spinner" /> Loading bookings…</div> : !error && <BookingList bookings={bookings} onChanged={load} emptyTitle="No bookings yet" emptyMessage="When you book a service, its status and updates will show up here." />}
   </section>
 }
@@ -396,8 +542,8 @@ function BookingList({ bookings, onChanged, emptyTitle, emptyMessage }) {
   return <div className="booking-list">{bookings.map((booking) => {
     const service = booking.service || {}
     return <article className="booking-row" key={booking._id}>
-      <div className="booking-service-icon">{categories.find((item) => item.name === service.category)?.icon || '✦'}</div>
-      <div className="booking-main"><div className="booking-topline"><Link to={`/bookings/${booking._id}`}><strong>{service.name || 'Service booking'}</strong></Link><StatusPill status={booking.status} /></div><div className="booking-meta"><span>{booking.trackingNumber}</span><span>{booking.area}</span><span>{displayDate(booking.scheduledAt)}</span></div>
+      <div className="booking-service-icon"><CategoryIcon category={service.category} size={19} /></div>
+      <div className="booking-main"><div className="booking-topline"><Link to={`/bookings/${booking._id}`}><strong>{service.name || 'Service booking'}</strong></Link><StatusPill status={booking.status} /></div><div className="booking-meta"><span><ClipboardList size={13} />{booking.trackingNumber}</span><span><MapPin size={13} />{booking.area}</span><span><CalendarDays size={13} />{displayDate(booking.scheduledAt)}</span></div>
         {user.role !== 'Customer' && booking.customer && <small className="row-secondary">Customer: {booking.customer.name}</small>}
       </div>
       <div className="booking-price"><strong>{money(booking.amount)}</strong><small>{booking.paid ? 'Paid' : 'Payment due'}</small></div>
@@ -515,7 +661,7 @@ function TrackPage() {
   }
   return <section className="page-section narrow-container">
     <div className="page-heading"><span className="eyebrow">BOOKING TRACKER</span><h1>Know where things <em>stand.</em></h1><p>Enter your Sahulat tracking number to see current progress.</p></div>
-    <form className="track-form" onSubmit={submit}><input required aria-label="Tracking number" placeholder="SH-2026-0001" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value.toUpperCase())} /><button className="button button-primary">Track booking <span>→</span></button></form>
+    <form className="track-form" onSubmit={submit}><label className="tracking-input"><ClipboardList size={18} /><input required aria-label="Tracking number" placeholder="SH-2026-0001" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value.toUpperCase())} /></label><button className="button button-primary">Track booking <ArrowRight size={17} /></button></form>
     <ErrorMessage>{error}</ErrorMessage>
     {booking && <div className="public-track-card"><div className="detail-booking-heading"><div><span className="eyebrow">{booking.trackingNumber}</span><h2>{booking.service?.name}</h2><p>{booking.area}</p></div><StatusPill status={booking.status} /></div><div className="timeline">{booking.statusHistory.map((entry, index) => <div className="timeline-item" key={`${entry.status}-${entry.createdAt}-${index}`}><span className={`timeline-dot ${index === booking.statusHistory.length - 1 ? 'current' : ''}`} /><div><strong>{entry.status}</strong><small>{displayDate(entry.createdAt)}</small></div></div>)}</div><p className="privacy-note">Public tracking only shows basic status and area information.</p></div>}
   </section>
@@ -578,7 +724,7 @@ function WalletPage() {
         <div className="content-heading"><div><span className="eyebrow">PAYMENT DUE</span><h2>Unpaid bookings</h2></div></div>
         {loading ? <div className="empty-inline">Loading your wallet…</div> : error ? null : bookings.length ? <div className="due-list">{bookings.map((booking) => <div className="due-row" key={booking._id}><div><strong>{booking.service?.name}</strong><small>{booking.trackingNumber} · {booking.status}</small></div><strong>{money(booking.amount)}</strong><button className="button button-primary button-small" disabled={busy || wallet.balance < booking.amount} onClick={() => pay(booking._id)}>Pay</button></div>)}</div> : <div className="empty-inline">No unpaid bookings at the moment.</div>}
         <div className="content-heading history-heading"><div><span className="eyebrow">YOUR WALLET ACTIVITY</span><h2>Recent transactions</h2></div></div>
-        {loading ? null : error ? null : wallet.payments.length ? <div className="transaction-list">{wallet.payments.map((payment) => <div className="transaction-row" key={payment._id}><span className="transaction-icon">{payment.kind === 'Booking' ? '↗' : '+'}</span><div><strong>{payment.kind === 'Booking' ? 'Service payment' : 'Wallet top-up'}</strong><small>{displayDate(payment.createdAt)}</small></div><strong className={payment.kind === 'Booking' ? 'amount-debit' : 'amount-credit'}>{payment.kind === 'Booking' ? '−' : '+'}{money(payment.amount)}</strong></div>)}</div> : <div className="empty-inline">Your completed transactions will appear here.</div>}
+        {loading ? null : error ? null : wallet.payments.length ? <div className="transaction-list">{wallet.payments.map((payment) => <div className="transaction-row" key={payment._id}><span className="transaction-icon">{payment.kind === 'Booking' ? <ArrowUpRight size={17} /> : <Plus size={17} />}</span><div><strong>{payment.kind === 'Booking' ? 'Service payment' : 'Wallet top-up'}</strong><small>{displayDate(payment.createdAt)}</small></div><strong className={payment.kind === 'Booking' ? 'amount-debit' : 'amount-credit'}>{payment.kind === 'Booking' ? '−' : '+'}{money(payment.amount)}</strong></div>)}</div> : <div className="empty-inline">Your completed transactions will appear here.</div>}
       </div>
     </div>
     {searchParams.get('booking') && <p className="wallet-hint">Pay the booking from the list above to unlock its receipt.</p>}
@@ -599,7 +745,7 @@ function ReceiptPage() {
     <div className="receipt-card"><div className="receipt-brand"><span className="brand-mark"><i /><i /></span><strong>Sahulat</strong><small>PAYMENT RECEIPT</small></div>
       <div className="receipt-success"><span>✓</span><h1>Payment confirmed</h1><p>Your service payment was processed from your Sahulat Wallet.</p></div>
       <div className="receipt-lines"><div><span>Receipt reference</span><strong>{receipt.payment._id}</strong></div><div><span>Tracking number</span><strong>{receipt.booking.trackingNumber}</strong></div><div><span>Service</span><strong>{receipt.booking.service.name}</strong></div><div><span>Customer</span><strong>{receipt.booking.customer.name}</strong></div><div><span>Paid on</span><strong>{displayDate(receipt.payment.createdAt)}</strong></div><div className="receipt-total"><span>Amount paid</span><strong>{money(receipt.payment.amount)}</strong></div></div>
-      <div className="receipt-track"><span className="qr-visual">▦</span><div><strong>Follow your service</strong><p>Use your booking number to view its latest status.</p><Link className="text-link" to={`/track/${receipt.booking.trackingNumber}`}>Open tracking page →</Link></div></div>
+      <div className="receipt-track"><span className="qr-visual"><QrCode size={34} strokeWidth={1.6} /></span><div><strong>Follow your service</strong><p>Use your booking number to view its latest status.</p><Link className="text-link" to={`/track/${receipt.booking.trackingNumber}`}>Open tracking page →</Link></div></div>
       <button className="button button-outline button-wide print-button" onClick={() => window.print()}>Print receipt</button>
     </div>
   </section>
@@ -684,8 +830,8 @@ function ProviderDashboard() {
   if (user.providerStatus !== 'Verified') {
     return <section className="page-section narrow-container">
       <div className="provider-intro"><span className="eyebrow">PROVIDER ONBOARDING</span><h1>Bring your skills to <em>Sahulat.</em></h1><p>Submit your details and supporting documents. Admins review every application before provider verification.</p></div>
-      {user.providerStatus === 'Pending' && <div className="application-status pending"><span>◷</span><div><strong>Application under review</strong><p>We’ll notify you as soon as the team reviews your documents.</p></div></div>}
-      {user.providerStatus === 'Rejected' && <div className="application-status rejected"><span>!</span><div><strong>More information needed</strong><p>{user.providerProfile?.rejectionReason || 'Please review your details and submit an updated application.'}</p></div></div>}
+      {user.providerStatus === 'Pending' && <div className="application-status pending"><Clock3 size={20} /><div><strong>Application under review</strong><p>We’ll notify you as soon as the team reviews your documents.</p></div></div>}
+      {user.providerStatus === 'Rejected' && <div className="application-status rejected"><CircleAlert size={20} /><div><strong>More information needed</strong><p>{user.providerProfile?.rejectionReason || 'Please review your details and submit an updated application.'}</p></div></div>}
       <form className="form-card form-stack" onSubmit={submitApplication}>
         <label>Services you provide<span className="check-grid">{categories.map((category) => <span key={category.name}><input type="checkbox" checked={form.categories.includes(category.name)} onChange={(event) => setForm({ ...form, categories: event.target.checked ? [...form.categories, category.name] : form.categories.filter((name) => name !== category.name) })} />{category.name}</span>)}</span></label>
         <label>Years of experience<input type="number" min="0" max="60" required value={form.experienceYears} onChange={(event) => setForm({ ...form, experienceYears: event.target.value })} /></label>
@@ -729,7 +875,7 @@ function ProviderDashboard() {
 }
 
 function ProviderJob({ booking, busy, declining, onAction, action, onDecline }) {
-  return <article className="job-card"><div className="job-card-top"><span className="job-icon">{categories.find((item) => item.name === booking.service?.category)?.icon || '✦'}</span><StatusPill status={booking.status} /></div><span className="eyebrow">{booking.trackingNumber}</span><h3>{booking.service?.name}</h3><p>{booking.customer?.name ? `Customer: ${booking.customer.name}` : 'New request'} · {booking.area}</p><small>{displayDate(booking.scheduledAt)}</small><div className="job-card-bottom"><strong>{money(booking.amount)}</strong><Link className="text-link" to={`/bookings/${booking._id}`}>Details →</Link></div>{action && <button className="button button-primary button-wide" disabled={busy} onClick={onAction}>{busy ? 'Updating…' : action}</button>}{onDecline && <button className="button button-outline button-wide" disabled={busy} onClick={onDecline}>{declining ? 'Declining…' : 'Decline request'}</button>}</article>
+  return <article className="job-card"><div className="job-card-top"><span className="job-icon"><CategoryIcon category={booking.service?.category} size={19} /></span><StatusPill status={booking.status} /></div><span className="eyebrow">{booking.trackingNumber}</span><h3>{booking.service?.name}</h3><p>{booking.customer?.name ? `Customer: ${booking.customer.name}` : 'New request'} · {booking.area}</p><small>{displayDate(booking.scheduledAt)}</small><div className="job-card-bottom"><strong>{money(booking.amount)}</strong><Link className="text-link" to={`/bookings/${booking._id}`}>Details <ArrowRight size={14} /></Link></div>{action && <button className="button button-primary button-wide" disabled={busy} onClick={onAction}>{busy ? 'Updating…' : action} <ArrowRight size={16} /></button>}{onDecline && <button className="button button-outline button-wide" disabled={busy} onClick={onDecline}>{declining ? 'Declining…' : 'Decline request'}</button>}</article>
 }
 
 function AdminDashboard() {
@@ -780,12 +926,12 @@ function AdminDashboard() {
   }
   if (!dashboard && !error) return <div className="page-loading"><span className="spinner" /> Loading admin dashboard…</div>
   return <section className="page-section container">
-    <div className="welcome-row"><div><span className="eyebrow">SAHULAT MARKETPLACE ADMIN</span><h1>Marketplace overview.</h1><p>Review providers, monitor service requests and follow platform activity.</p></div><button className="button button-outline" onClick={load}>↻ Refresh data</button></div>
+    <div className="welcome-row"><div><span className="eyebrow">SAHULAT MARKETPLACE ADMIN</span><h1>Marketplace overview.</h1><p>Review providers, monitor service requests and follow platform activity.</p></div><button className="button button-outline" onClick={load}><RefreshCw size={16} /> Refresh data</button></div>
     <ErrorMessage>{error}</ErrorMessage>
     {dashboard && <>
-      <div className="stat-grid admin-stats"><StatCard label="Customers" value={dashboard.totals.customers} icon="◎" link="/admin" action="Marketplace users" /><StatCard label="Providers" value={dashboard.totals.providers} icon="♙" link="#providers" action="Review applications" /><StatCard label="Bookings" value={dashboard.totals.totalBookings} icon="▣" link="#bookings" action="View bookings" /><StatCard label="Simulated revenue" value={money(dashboard.revenue.amount)} icon="₨" link="#bookings" action={`${dashboard.revenue.payments} wallet payments`} /></div>
+      <div className="stat-grid admin-stats"><StatCard label="Customers" value={dashboard.totals.customers} icon={<UserRound size={20} />} link="/admin" action="Marketplace users" /><StatCard label="Providers" value={dashboard.totals.providers} icon={<BriefcaseBusiness size={20} />} link="#providers" action="Review applications" /><StatCard label="Bookings" value={dashboard.totals.totalBookings} icon={<ClipboardList size={20} />} link="#bookings" action="View bookings" /><StatCard label="Simulated revenue" value={money(dashboard.revenue.amount)} icon={<WalletCards size={20} />} link="#bookings" action={`${dashboard.revenue.payments} wallet payments`} /></div>
       <div className="admin-columns"><section className="admin-panel" id="providers"><div className="content-heading"><div><span className="eyebrow">PROVIDER MANAGEMENT</span><h2>Applications to review</h2></div><span className="count-badge">{dashboard.totals.pendingProviders} pending</span></div>
-        {applications.length ? <div className="application-list">{applications.map((provider) => <article className="application-card" key={provider._id}><div className="application-heading"><span className="avatar large-avatar">{provider.name.slice(0, 1).toUpperCase()}</span><div><strong>{provider.name}</strong><small>{provider.email} · {provider.area || 'Area not specified'}</small></div></div><p>{provider.providerProfile?.bio}</p><div className="application-tags">{provider.providerProfile?.categories?.map((category) => <span key={category}>{category}</span>)}<span>{provider.providerProfile?.experienceYears || 0} years experience</span></div><div className="document-links">{provider.providerProfile?.documents?.map((document) => <a href={document.url} target="_blank" rel="noreferrer" key={document.publicId}>↗ {document.name}</a>)}</div><div className="application-actions"><button className="button button-primary button-small" disabled={busyId === provider._id} onClick={() => review(provider._id, 'Verified')}>✓ Verify</button><button className="button button-outline button-small" disabled={busyId === provider._id} onClick={() => review(provider._id, 'Rejected')}>Request changes</button></div></article>)}</div> : <div className="empty-inline">No provider applications are waiting for review.</div>}
+        {applications.length ? <div className="application-list">{applications.map((provider) => <article className="application-card" key={provider._id}><div className="application-heading"><span className="avatar large-avatar">{provider.name.slice(0, 1).toUpperCase()}</span><div><strong>{provider.name}</strong><small>{provider.email} · {provider.area || 'Area not specified'}</small></div></div><p>{provider.providerProfile?.bio}</p><div className="application-tags">{provider.providerProfile?.categories?.map((category) => <span key={category}>{category}</span>)}<span>{provider.providerProfile?.experienceYears || 0} years experience</span></div><div className="document-links">{provider.providerProfile?.documents?.map((document) => <a href={document.url} target="_blank" rel="noreferrer" key={document.publicId}><ArrowUpRight size={14} /> {document.name}</a>)}</div><div className="application-actions"><button className="button button-primary button-small" disabled={busyId === provider._id} onClick={() => review(provider._id, 'Verified')}><Check size={15} /> Verify</button><button className="button button-outline button-small" disabled={busyId === provider._id} onClick={() => review(provider._id, 'Rejected')}>Request changes</button></div></article>)}</div> : <div className="empty-inline">No provider applications are waiting for review.</div>}
       </section>
       <div className="admin-panel analytics-panel"><div className="content-heading"><div><span className="eyebrow">BOOKING INSIGHTS</span><h2>Marketplace mix</h2></div></div><h3>By status</h3><MetricList data={dashboard.byStatus} /><h3>By category</h3><MetricList data={dashboard.byCategory} /><h3>Top areas</h3><MetricList data={dashboard.byArea} /></div></div>
       <section className="admin-panel bookings-admin" id="bookings"><div className="content-heading"><div><span className="eyebrow">OPERATIONS</span><h2>Bookings and search</h2></div></div>
@@ -820,7 +966,7 @@ function NotificationsPage() {
     catch (requestError) { setError(requestError.response?.data?.message || 'Notifications could not be updated.') }
   }
   return <section className="page-section narrow-container"><div className="content-heading"><div><span className="eyebrow">YOUR INBOX</span><h1>Notifications</h1></div><button className="text-link text-button" onClick={markAllRead}>Mark all read</button></div><ErrorMessage>{error}</ErrorMessage>
-    {loading ? <div className="page-loading"><span className="spinner" /> Loading notifications…</div> : error ? null : notifications.length ? <div className="notification-list">{notifications.map((item) => <article className={`notification-item ${item.readAt ? 'is-read' : ''}`} key={item._id}><span className="notification-mark">{item.readAt ? '✓' : '•'}</span><div><strong>{item.title}</strong><p>{item.message}</p><small>{displayDate(item.createdAt)}</small>{item.booking && <Link className="text-link" to={`/bookings/${item.booking}`}>View booking →</Link>}</div>{!item.readAt && <button className="mark-read" onClick={() => markRead(item._id)}>Mark read</button>}</article>)}</div> : <div className="empty-state"><span>♧</span><h3>All caught up</h3><p>Booking updates and service alerts will appear here.</p></div>}
+    {loading ? <div className="page-loading"><span className="spinner" /> Loading notifications…</div> : error ? null : notifications.length ? <div className="notification-list">{notifications.map((item) => <article className={`notification-item ${item.readAt ? 'is-read' : ''}`} key={item._id}><span className="notification-mark">{item.readAt ? <CheckCircle2 size={19} /> : <Bell size={18} />}</span><div><strong>{item.title}</strong><p>{item.message}</p><small>{displayDate(item.createdAt)}</small>{item.booking && <Link className="text-link" to={`/bookings/${item.booking}`}>View booking <ArrowRight size={14} /></Link>}</div>{!item.readAt && <button className="mark-read" onClick={() => markRead(item._id)}>Mark read</button>}</article>)}</div> : <div className="empty-state"><span><Bell size={22} /></span><h3>All caught up</h3><p>Booking updates and service alerts will appear here.</p></div>}
   </section>
 }
 

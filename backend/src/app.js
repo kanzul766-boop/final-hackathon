@@ -2,7 +2,9 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import express from "express";
 import helmet from "helmet";
+import mongoose from "mongoose";
 import { CLIENT_ORIGIN } from "./config/env.js";
+import { getHealthStatus } from "./utils/health.js";
 import authRoutes from "./routes/auth.routes.js";
 import serviceRoutes from "./routes/services.routes.js";
 import providerRoutes from "./routes/providers.routes.js";
@@ -41,7 +43,10 @@ app.use((req, res, next) => {
   return next();
 });
 
-app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "sahulat-api" }));
+app.get("/api/health", (_req, res) => {
+  const health = getHealthStatus(mongoose.connection.readyState);
+  return res.status(health.statusCode).json(health.body);
+});
 app.use("/api/auth", authRoutes);
 app.use("/api/services", serviceRoutes);
 app.use("/api/providers", providerRoutes);

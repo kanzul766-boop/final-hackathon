@@ -1,5 +1,6 @@
 import dotenv from 'dotenv'
 import { fileURLToPath } from 'node:url'
+import { validateEnvironmentConfig } from './validate-environment.js'
 
 dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) })
 
@@ -18,10 +19,13 @@ if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
 }
 
 export function validateEnvironment() {
-  const missing = []
-  if (!MONGODB_URI) missing.push('MONGODB_URI')
-  if (!JWT_SECRET || JWT_SECRET.length < 32) missing.push('JWT_SECRET (at least 32 characters)')
-  if (missing.length) {
-    throw new Error(`Missing or invalid required environment variables: ${missing.join(', ')}`)
-  }
+  validateEnvironmentConfig({
+    MONGODB_URI,
+    JWT_SECRET,
+    ADMIN_INVITE_CODE,
+    CLOUDINARY_CLOUD_NAME,
+    CLOUDINARY_API_KEY,
+    CLOUDINARY_API_SECRET,
+    CLIENT_ORIGIN: process.env.CLIENT_ORIGIN,
+  }, process.env.NODE_ENV || 'development')
 }

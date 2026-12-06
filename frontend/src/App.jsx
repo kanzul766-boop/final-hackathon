@@ -413,17 +413,49 @@ function BookingDetailPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
-  const load = useCallback(() => api.get(`/bookings/${bookingId}`)
-    .then(({ data }) => { setBooking(data.booking); setError('') })
-    .catch((requestError) => setError(requestError.response?.data?.message || 'Booking not found.')), [bookingId])
-  useEffect(() => { load() }, [load])
+  const fetchBooking = useCallback(async () => {
+    try {
+      const { data } = await api.get(`/bookings/${bookingId}`)
+      return data.booking
+    } catch (requestError) {
+      if (user.role === 'Provider' && requestError.response?.status === 403) {
+        const { data } = await api.get('/bookings')
+        const accessibleBooking = data.bookings.find((item) => item._id === bookingId)
+        if (accessibleBooking) return accessibleBooking
+      }
+      throw requestError
+    }
+  }, [bookingId, user.role])
+  const load = useCallback(async () => {
+    try {
+      setBooking(await fetchBooking())
+      setError('')
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Booking not found.')
+    }
+  }, [fetchBooking])
+  useEffect(() => {
+    let active = true
+    fetchBooking()
+      .then((item) => {
+        if (active) {
+          setBooking(item)
+          setError('')
+        }
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.response?.data?.message || 'Booking not found.')
+      })
+    return () => { active = false }
+  }, [fetchBooking])
   useEffect(() => {
     if (!socket || !booking) return undefined
+    if (user.role === 'Provider' && !booking.provider) return undefined
     socket.emit('booking:join', booking._id)
     const refresh = (update) => { if (update.bookingId === booking._id) load() }
     socket.on('booking:updated', refresh)
     return () => socket.off('booking:updated', refresh)
-  }, [socket, booking, load])
+  }, [socket, booking, load, user.role])
   async function updateStatus(status) {
     setBusy(true)
     setError('')

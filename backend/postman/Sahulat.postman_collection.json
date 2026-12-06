@@ -1,0 +1,121 @@
+{
+  "info": {
+    "name": "Sahulat Services API",
+    "description": "Core authentication, provider, booking, wallet, notifications and admin workflows. Configure the collection variables before use.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api" },
+    { "key": "demoPassword", "value": "" },
+    { "key": "adminInviteCode", "value": "" },
+    { "key": "customerToken", "value": "" },
+    { "key": "providerToken", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "serviceId", "value": "" },
+    { "key": "bookingId", "value": "" },
+    { "key": "providerId", "value": "" },
+    { "key": "trackingNumber", "value": "SH-2026-0001" }
+  ],
+  "item": [
+    {
+      "name": "Public",
+      "item": [
+        { "name": "Health", "request": { "method": "GET", "url": "{{baseUrl}}/health" } },
+        { "name": "Browse services", "request": { "method": "GET", "url": "{{baseUrl}}/services" } },
+        { "name": "Public tracking", "request": { "method": "GET", "url": "{{baseUrl}}/bookings/track/{{trackingNumber}}" } }
+      ]
+    },
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Register customer",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"name\":\"Demo Customer\",\"email\":\"customer@example.test\",\"password\":\"{{demoPassword}}\",\"role\":\"Customer\"}" },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Register provider",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"name\":\"Demo Provider\",\"email\":\"provider@example.test\",\"password\":\"{{demoPassword}}\",\"role\":\"Provider\"}" },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"email\":\"customer@example.test\",\"password\":\"{{demoPassword}}\"}" },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Register admin with invite",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"name\":\"Demo Admin\",\"email\":\"admin@example.test\",\"password\":\"{{demoPassword}}\",\"inviteCode\":\"{{adminInviteCode}}\"}" },
+            "url": "{{baseUrl}}/auth/register-admin"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Provider",
+      "item": [
+        {
+          "name": "Submit provider application (multipart)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{providerToken}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "categories", "value": "[\"Home Services\"]", "type": "text" },
+                { "key": "experienceYears", "value": "3", "type": "text" },
+                { "key": "bio", "value": "Synthetic provider application", "type": "text" },
+                { "key": "documents", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{baseUrl}}/providers/application"
+          }
+        },
+        { "name": "List provider jobs", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{providerToken}}" }], "url": "{{baseUrl}}/bookings" } },
+        { "name": "Accept request", "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{providerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"status\":\"Accepted\"}" }, "url": "{{baseUrl}}/bookings/{{bookingId}}/status" } },
+        { "name": "Mark on the way", "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{providerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"status\":\"On the way\"}" }, "url": "{{baseUrl}}/bookings/{{bookingId}}/status" } },
+        { "name": "Mark in progress", "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{providerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"status\":\"In Progress\"}" }, "url": "{{baseUrl}}/bookings/{{bookingId}}/status" } },
+        { "name": "Complete job", "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{providerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"status\":\"Completed\"}" }, "url": "{{baseUrl}}/bookings/{{bookingId}}/status" } }
+      ]
+    },
+    {
+      "name": "Customer",
+      "item": [
+        { "name": "Current profile", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/auth/me" } },
+        { "name": "Create booking", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"serviceId\":\"{{serviceId}}\",\"area\":\"Lahore\",\"address\":\"Demo address\",\"scheduledAt\":\"2030-01-01T10:00:00.000Z\",\"notes\":\"Please call on arrival\"}" }, "url": "{{baseUrl}}/bookings" } },
+        { "name": "List own bookings", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/bookings" } },
+        { "name": "Wallet balance", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/wallet" } },
+        { "name": "Top up wallet (repeat safely)", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }, { "key": "Content-Type", "value": "application/json" }, { "key": "Idempotency-Key", "value": "wallet-topup-demo-001" }], "body": { "mode": "raw", "raw": "{\"amount\":1000}" }, "url": "{{baseUrl}}/wallet/top-up" } },
+        { "name": "Pay booking (repeat safely)", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }, { "key": "Idempotency-Key", "value": "booking-payment-demo-001" }], "url": "{{baseUrl}}/bookings/{{bookingId}}/pay" } },
+        { "name": "Receipt", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/bookings/{{bookingId}}/receipt" } },
+        { "name": "Notifications and unread count", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/notifications" } },
+        { "name": "Cancel own booking", "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"status\":\"Cancelled\",\"note\":\"Changed plans\"}" }, "url": "{{baseUrl}}/bookings/{{bookingId}}/status" } }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        { "name": "Dashboard aggregates", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/admin/dashboard" } },
+        { "name": "Search and filter bookings", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/admin/bookings?status=Requested&area=Lahore&category=Home%20Services&search=SH-2026" } },
+        { "name": "Pending provider applications", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/providers/applications" } },
+        { "name": "Verify provider", "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"decision\":\"Verified\"}" }, "url": "{{baseUrl}}/providers/{{providerId}}/review" } },
+        { "name": "Reject provider", "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\"decision\":\"Rejected\",\"reason\":\"Please submit clearer documents\"}" }, "url": "{{baseUrl}}/providers/{{providerId}}/review" } }
+      ]
+    }
+  ]
+}
